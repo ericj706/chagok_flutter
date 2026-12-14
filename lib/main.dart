@@ -90,6 +90,7 @@ class _MyAppState extends State<MyApp> {
                     onRegister: () => setState(() {
                       _registering = true;
                       _signupMessage = null;
+                      _controller.loginMessage = null;
                     }),
                   ),
           ),

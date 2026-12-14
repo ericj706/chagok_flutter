@@ -117,6 +117,14 @@ class ParkingApi {
   Future<Json> currentUser() async =>
       await _request('GET', '/auth/user') as Json;
 
+  Future<void> withdrawMember(int memberId) async {
+    await _request(
+      'DELETE',
+      '/delete_member',
+      query: {'memberId': '$memberId'},
+    );
+  }
+
   Future<MemberProfile> getMember(int id) async => MemberProfile.fromJson(
     await _request('GET', '/get_member', query: {'memberId': '$id'}) as Json,
   );

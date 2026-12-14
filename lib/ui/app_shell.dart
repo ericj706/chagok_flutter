@@ -33,6 +33,7 @@ class _AppShellState extends State<AppShell> {
   String? _carError;
   int? _selectedVehicleId;
   int _findVersion = 0;
+  bool _withdrawing = false;
 
   AppController get controller => widget.controller;
 
@@ -213,6 +214,46 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
+  Future<void> _withdrawMember() async {
+    if (_withdrawing) return;
+    setState(() => _withdrawing = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('회원탈퇴'),
+          content: const Text(
+            '탈퇴 후에는 이 계정으로 로그인하거나 같은 아이디로 다시 가입할 수 없습니다.\n\n회원탈퇴를 진행하시겠어요?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              key: const ValueKey('withdraw-confirm'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                backgroundColor: ChagokColors.red,
+              ),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('탈퇴하기'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || !controller.loggedIn) return;
+      await controller.withdrawMember();
+    } catch (error) {
+      if (mounted && controller.loggedIn) {
+        showNotice(context, _message(error));
+      }
+    } finally {
+      if (mounted) setState(() => _withdrawing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final member = controller.member;
@@ -269,6 +310,8 @@ class _AppShellState extends State<AppShell> {
               vehicleCount: controller.vehicles.length,
               onRegister: _manageVehicles,
               onLogout: controller.logout,
+              onWithdraw: _withdrawMember,
+              withdrawing: _withdrawing,
               onMembership: () => setState(() => _tab = 0),
             ),
           ],
@@ -467,6 +510,8 @@ class _MyScreen extends StatelessWidget {
     required this.vehicleCount,
     required this.onRegister,
     required this.onLogout,
+    required this.onWithdraw,
+    required this.withdrawing,
     required this.onMembership,
   });
   final MemberProfile member;
@@ -475,6 +520,8 @@ class _MyScreen extends StatelessWidget {
   final int vehicleCount;
   final VoidCallback onRegister;
   final VoidCallback onLogout;
+  final VoidCallback onWithdraw;
+  final bool withdrawing;
   final VoidCallback onMembership;
 
   @override
@@ -499,7 +546,23 @@ class _MyScreen extends StatelessWidget {
       _MenuRow(Icons.workspace_premium_outlined, '등급 전용 구역', onMembership),
       _MenuRow(Icons.directions_car_outlined, '차량 등록 · 변경', onRegister),
       const SizedBox(height: 24),
-      OutlinedButton(onPressed: onLogout, child: const Text('로그아웃')),
+      OutlinedButton(
+        onPressed: withdrawing ? null : onLogout,
+        child: const Text('로그아웃'),
+      ),
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          key: const ValueKey('withdraw-member'),
+          onPressed: withdrawing ? null : onWithdraw,
+          style: TextButton.styleFrom(
+            foregroundColor: ChagokColors.muted,
+            textStyle: const TextStyle(fontSize: 11),
+          ),
+          child: const Text('회원탈퇴'),
+        ),
+      ),
     ],
   );
 }

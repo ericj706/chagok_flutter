@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chagok_app/data/models.dart';
@@ -13,6 +14,8 @@ class ApiFixture {
   bool expired = false;
   bool signupConflict = false;
   bool failVehicleRefresh = false;
+  int withdrawalStatus = 204;
+  Completer<void>? withdrawalGate;
   final vehicles = <Json>[
     {
       'vehicleId': 31,
@@ -63,6 +66,13 @@ class ApiFixture {
       }
       if (expired || request.headers['Authorization'] != 'Bearer test-access') {
         return response({'message': '로그인이 필요합니다.'}, 401);
+      }
+      if (path == '/delete_member') {
+        await withdrawalGate?.future;
+        if (withdrawalStatus != 204) {
+          return response({'message': '회원탈퇴를 처리할 수 없습니다.'}, withdrawalStatus);
+        }
+        return http.Response('', 204);
       }
       return switch (path) {
         '/auth/user' => response({'id': 7, 'role': 'ROLE_MEMBER'}),
@@ -175,6 +185,14 @@ Future<void> login(WidgetTester tester) async {
   );
   await tester.ensureVisible(find.widgetWithText(FilledButton, '로그인'));
   await tester.tap(find.widgetWithText(FilledButton, '로그인'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openWithdrawal(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('nav-4')));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const ValueKey('withdraw-member')));
+  await tester.tap(find.byKey(const ValueKey('withdraw-member')));
   await tester.pumpAndSettle();
 }
 
@@ -411,6 +429,131 @@ void main() {
       1,
     );
     expect(find.text('77다7777'), findsOneWidget);
+  });
+
+  testWidgets('회원탈퇴 확인을 취소하면 요청 없이 로그인 상태를 유지한다', (tester) async {
+    final fixture = ApiFixture();
+    await start(tester, fixture);
+    await login(tester);
+    await openWithdrawal(tester);
+    expect(find.text('탈퇴하기'), findsOneWidget);
+    expect(
+      fixture.requests.where((r) => r.url.path == '/delete_member'),
+      isEmpty,
+    );
+    await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    expect(
+      fixture.requests.where((r) => r.url.path == '/delete_member'),
+      isEmpty,
+    );
+    expect(fixture.api.token, 'test-access');
+    expect(find.text('김테스트님, 반가워요.'), findsOneWidget);
+  });
+
+  testWidgets('탈퇴 204 응답 후 토큰을 비우고 초기화된 로그인 화면으로 돌아간다', (tester) async {
+    final fixture = ApiFixture();
+    await start(tester, fixture, width: 320);
+    await login(tester);
+    await openWithdrawal(tester);
+    await tester.tap(find.byKey(const ValueKey('withdraw-confirm')));
+    await tester.pumpAndSettle();
+    final request = fixture.requests.singleWhere(
+      (r) => r.url.path == '/delete_member',
+    );
+    expect(request.method, 'DELETE');
+    expect(request.url.queryParameters['memberId'], '7');
+    expect(request.headers['Authorization'], 'Bearer test-access');
+    expect(request.body, isEmpty);
+    expect(fixture.api.token, isNull);
+    expect(find.text('회원탈퇴가 완료되었습니다.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-4')), findsNothing);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('login-id')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('login-password')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.widgetWithText(TextButton, '회원가입'));
+    await tester.tap(find.widgetWithText(TextButton, '회원가입'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('뒤로'));
+    await tester.pumpAndSettle();
+    expect(find.text('회원탈퇴가 완료되었습니다.'), findsNothing);
+  });
+
+  testWidgets('탈퇴 실패 시 오류를 알리고 로그인 상태와 재시도 버튼을 유지한다', (tester) async {
+    final fixture = ApiFixture()..withdrawalStatus = 403;
+    await start(tester, fixture);
+    await login(tester);
+    await openWithdrawal(tester);
+    await tester.tap(find.byKey(const ValueKey('withdraw-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('회원탈퇴를 처리할 수 없습니다.'), findsOneWidget);
+    expect(fixture.api.token, 'test-access');
+    expect(find.text('김테스트님, 반가워요.'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('withdraw-member')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('탈퇴 요청에서 401을 받으면 만료 안내와 함께 로그인 화면으로 돌아간다', (tester) async {
+    final fixture = ApiFixture();
+    await start(tester, fixture);
+    await login(tester);
+    await openWithdrawal(tester);
+    fixture.expired = true;
+    await tester.tap(find.byKey(const ValueKey('withdraw-confirm')));
+    await tester.pumpAndSettle();
+    expect(fixture.api.token, isNull);
+    expect(find.text('로그인이 만료되었습니다. 다시 로그인해주세요.'), findsOneWidget);
+    expect(find.text('회원탈퇴가 완료되었습니다.'), findsNothing);
+    expect(find.byKey(const ValueKey('login-id')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('탈퇴 처리 중 중복 요청과 로그아웃을 막는다', (tester) async {
+    final gate = Completer<void>();
+    final fixture = ApiFixture()..withdrawalGate = gate;
+    await start(tester, fixture);
+    await login(tester);
+    await openWithdrawal(tester);
+    await tester.tap(find.byKey(const ValueKey('withdraw-confirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('withdraw-member')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '로그아웃'))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byKey(const ValueKey('withdraw-member')));
+    await tester.pump();
+    expect(
+      fixture.requests.where((r) => r.url.path == '/delete_member').length,
+      1,
+    );
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('회원탈퇴가 완료되었습니다.'), findsOneWidget);
   });
 
   test('지점·층·구역·주차면의 운영 상태와 UNKNOWN을 빈자리 집계에 반영한다', () async {

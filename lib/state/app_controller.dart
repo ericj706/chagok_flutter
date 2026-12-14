@@ -66,13 +66,25 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void logout({bool expired = false}) {
+  Future<void> withdrawMember() async {
+    final currentSession = session;
+    if (currentSession == null) {
+      throw const ApiException('로그인이 필요합니다.', status: 401);
+    }
+    await api.withdrawMember(currentSession.id);
+    // 처리 중 다른 계정으로 로그인했다면 새 로그인 상태를 지우지 않습니다.
+    if (session == currentSession) {
+      logout(message: '회원탈퇴가 완료되었습니다.');
+    }
+  }
+
+  void logout({bool expired = false, String? message}) {
     api.token = null;
     session = null;
     member = null;
     vehicles = [];
     selectedVehicleId = null;
-    loginMessage = expired ? '로그인이 만료되었습니다. 다시 로그인해주세요.' : null;
+    loginMessage = expired ? '로그인이 만료되었습니다. 다시 로그인해주세요.' : message;
     notifyListeners();
   }
 

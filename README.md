@@ -36,6 +36,7 @@ Android의 로컬 HTTP 허용은 debug/profile 빌드에만 적용했습니다.
 | 회원가입 | POST /post_member |
 | 로그인과 인증 확인 | POST /login_member, GET /auth/user |
 | MY의 이름·등급 | GET /get_member?memberId=... |
+| MY 하단 회원탈퇴 | DELETE /delete_member?memberId=... |
 | 내 차량 목록 | GET /get_register?memberId=... |
 | 차량 추가·수정 | POST /post_vehicle, PATCH /patch_vehicle?vehicleId=... |
 | 지점 선택 | GET /get_branch?branchId=... |
@@ -47,6 +48,12 @@ Android의 로컬 HTTP 허용은 debug/profile 빌드에만 적용했습니다.
 여러 대 등록하고 선택할 수 있습니다. 회원이 새 차량을 생성하면 Java에서 회원과
 자동 연결합니다. 이미 DB에 존재하는 차량 번호는 현재 Java 정책에 따라 409가 발생하며,
 기존 차량을 연결하는 관리자 API를 앱에서 호출하지 않습니다.
+
+회원탈퇴는 MY 하단의 작은 버튼에서 확인 창을 거쳐 진행합니다. 로그인 응답의 회원 ID와
+JWT로 본인 탈퇴 API를 호출하며, 204 성공 응답을 받으면 메모리의 로그인 정보를 비우고
+로그인 화면으로 돌아갑니다. 요청 실패 시 오류를 표시하며, 401은 기존 재로그인 처리로 연결됩니다.
+Spring은 회원 행을 삭제하지 않고 WITHDRAWN 상태로 변경합니다. 기존 JWT의 서버 측
+즉시 무효화는 이 화면 연동에 포함되지 않습니다.
 
 지점 목록 API가 없어 `BRANCH_IDS`에 지정한 ID를 각각 조회합니다. 404인 지점은 제외하며,
 인증·통신 실패는 화면에 오류로 표시합니다. 층·구역·주차면 구성은 서버 응답을 사용합니다.
