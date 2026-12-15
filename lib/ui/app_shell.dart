@@ -271,6 +271,7 @@ class _AppShellState extends State<AppShell> {
               plate: plate,
               parking: _parking,
               onBack: () => setState(() => _tab = 1),
+              api: controller.api,
             ),
             MapScreen(
               branches: _branches,

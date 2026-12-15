@@ -214,5 +214,50 @@ class ParkingApi {
     );
   }
 
+  // ---------- 주차 정산 (앱 사전 결제) ----------
+
+  // 내 차량들의 주차 중 기록 + 지금 요금
+  Future<List<ParkingFee>> getMyParking() async =>
+      (await _request('GET', '/get_myParking') as List)
+          .map((json) => ParkingFee.fromJson(json as Json))
+          .toList();
+
+  // 결제 준비: 서버가 금액을 계산하고 주문번호 발급
+  Future<PaymentReady> readyPayment(int recordId) async => PaymentReady.fromJson(
+    await _request('POST', '/post_paymentReady', body: {'recordId': recordId}) as Json,
+  );
+
+  // 결제 승인: 결제창 성공 값으로 서버가 토스에 최종 승인
+  Future<PaymentRecord> confirmPayment({
+    required String paymentKey,
+    required String orderId,
+    required int amount,
+  }) async => PaymentRecord.fromJson(
+    await _request(
+      'POST',
+      '/post_paymentConfirm',
+      body: {'paymentKey': paymentKey, 'orderId': orderId, 'amount': amount},
+    ) as Json,
+  );
+
+  // 결제창 실패·취소 기록
+  Future<void> failPayment({
+    required String orderId,
+    required String code,
+    required String message,
+  }) async {
+    await _request(
+      'POST',
+      '/post_paymentFail',
+      body: {'orderId': orderId, 'code': code, 'message': message},
+    );
+  }
+
+  // 내 결제 내역
+  Future<List<PaymentRecord>> getMyPayments() async =>
+      (await _request('GET', '/get_myPayments') as List)
+          .map((json) => PaymentRecord.fromJson(json as Json))
+          .toList();
+
   void close() => _client.close();
 }
