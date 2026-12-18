@@ -188,15 +188,67 @@ Future<void> login(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> openWithdrawal(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey('nav-4')));
+Future<void> selectTab(WidgetTester tester, int tab) async {
+  final menu = find.byType(DrawerButton);
+  if (menu.evaluate().isNotEmpty) {
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(find.byKey(ValueKey('nav-$tab')));
   await tester.pumpAndSettle();
+}
+
+Future<void> openWithdrawal(WidgetTester tester) async {
+  await selectTab(tester, 4);
   await tester.ensureVisible(find.byKey(const ValueKey('withdraw-member')));
   await tester.tap(find.byKey(const ValueKey('withdraw-member')));
   await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets('넓은 화면의 사이드바와 층별 메뉴를 접고 선택할 수 있다', (tester) async {
+    await start(tester, ApiFixture(), width: 1000);
+    await login(tester);
+    final secondFloor = find.byKey(const ValueKey(('sidebar-floor', 12)));
+    await tester.tap(find.byTooltip('층별 메뉴 접기'));
+    await tester.pumpAndSettle();
+    expect(secondFloor, findsNothing);
+    await tester.tap(find.byTooltip('층별 메뉴 펼치기'));
+    await tester.pumpAndSettle();
+    await tester.tap(secondFloor);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('floor-B2')))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byTooltip('사이드바 접기'));
+    await tester.pumpAndSettle();
+    expect(secondFloor, findsNothing);
+    await tester.tap(find.byTooltip('사이드바 펼치기'));
+    await tester.pumpAndSettle();
+    expect(secondFloor, findsOneWidget);
+  });
+
+  testWidgets('좁은 화면에서 층을 선택하면 사이드바가 닫힌다', (tester) async {
+    await start(tester, ApiFixture(), width: 320);
+    await login(tester);
+    final secondFloor = find.byKey(const ValueKey(('sidebar-floor', 12)));
+    expect(secondFloor, findsNothing);
+    await tester.tap(find.byType(DrawerButton));
+    await tester.pumpAndSettle();
+    await tester.tap(secondFloor);
+    await tester.pumpAndSettle();
+    expect(secondFloor, findsNothing);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('floor-B2')))
+          .selected,
+      isTrue,
+    );
+  });
+
   testWidgets('로그인 성공 후 JWT 헤더와 실제 회원·차량·주차 현황을 사용한다', (tester) async {
     final fixture = ApiFixture();
     await start(tester, fixture, width: 320);
@@ -214,8 +266,7 @@ void main() {
       isTrue,
     );
     for (final tab in [0, 1, 2, 3, 4]) {
-      await tester.tap(find.byKey(ValueKey('nav-$tab')));
-      await tester.pumpAndSettle();
+      await selectTab(tester, tab);
       expect(tester.takeException(), isNull);
     }
     expect(find.text('김테스트님, 반가워요.'), findsOneWidget);
@@ -291,8 +342,7 @@ void main() {
     await tester.ensureVisible(find.widgetWithText(FilledButton, '로그인'));
     await tester.tap(find.widgetWithText(FilledButton, '로그인'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-4')));
-    await tester.pumpAndSettle();
+    await selectTab(tester, 4);
     await tester.ensureVisible(find.text('로그아웃'));
     await tester.tap(find.text('로그아웃'));
     await tester.pumpAndSettle();
@@ -320,8 +370,7 @@ void main() {
     final fixture = ApiFixture();
     await start(tester, fixture);
     await login(tester);
-    await tester.tap(find.byKey(const ValueKey('nav-4')));
-    await tester.pumpAndSettle();
+    await selectTab(tester, 4);
     await tester.tap(find.text('차량 등록 · 변경'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('차량 추가'));
@@ -357,23 +406,20 @@ void main() {
     final fixture = ApiFixture();
     await start(tester, fixture);
     await login(tester);
-    await tester.tap(find.byKey(const ValueKey('nav-2')));
-    await tester.pumpAndSettle();
+    await selectTab(tester, 2);
     await tester.tap(find.text('내 차 위치 확인'));
     await tester.pumpAndSettle();
     expect(find.text('테스트점 · B1 · A구역 · A-01'), findsOneWidget);
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
     expect(find.text('B1 · A-01'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('nav-4')));
-    await tester.pumpAndSettle();
+    await selectTab(tester, 4);
     await tester.tap(find.text('차량 등록 · 변경'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('12나3456'));
     await tester.tap(find.byTooltip('뒤로'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-2')));
-    await tester.pumpAndSettle();
+    await selectTab(tester, 2);
     await tester.tap(find.text('내 차 위치 확인'));
     await tester.pumpAndSettle();
     expect(find.text('주차 위치가 아직 확인되지 않았습니다.'), findsOneWidget);
@@ -384,8 +430,7 @@ void main() {
     final fixture = ApiFixture();
     await start(tester, fixture);
     await login(tester);
-    await tester.tap(find.byKey(const ValueKey('nav-4')));
-    await tester.pumpAndSettle();
+    await selectTab(tester, 4);
     await tester.tap(find.text('차량 등록 · 변경'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('차량 추가'));
@@ -407,8 +452,7 @@ void main() {
     final fixture = ApiFixture();
     await start(tester, fixture);
     await login(tester);
-    await tester.tap(find.byKey(const ValueKey('nav-4')));
-    await tester.pumpAndSettle();
+    await selectTab(tester, 4);
     await tester.tap(find.text('차량 등록 · 변경'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('차량 추가'));

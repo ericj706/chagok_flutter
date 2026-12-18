@@ -6,6 +6,7 @@ import 'ui/app_shell.dart';
 import 'ui/auth_screens.dart';
 import 'ui/design.dart';
 import 'ui/signup_screen.dart';
+
 //test
 void main() => runApp(const MyApp());
 
@@ -59,28 +60,23 @@ class _MyAppState extends State<MyApp> {
     title: '차곡 · 주차의 순간을 편하게',
     debugShowCheckedModeBanner: false,
     theme: chagokTheme(),
-    builder: (context, child) => ColoredBox(
-      color: const Color(0xFFEFECE5),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: child,
-        ),
-      ),
-    ),
     home: _controller.loggedIn
         ? AppShell(controller: _controller)
         : Scaffold(
             body: _registering
-                ? SignupScreen(
-                    api: _controller.api,
-                    onBack: () => setState(() => _registering = false),
-                    onRegistered: (loginId) => setState(() {
-                      _registering = false;
-                      _loginId = loginId;
-                      _signupMessage = '회원가입이 완료되었습니다. 로그인해주세요.';
-                    }),
+                ? Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: SignupScreen(
+                        api: _controller.api,
+                        onBack: () => setState(() => _registering = false),
+                        onRegistered: (loginId) => setState(() {
+                          _registering = false;
+                          _loginId = loginId;
+                          _signupMessage = '회원가입이 완료되었습니다. 로그인해주세요.';
+                        }),
+                      ),
+                    ),
                   )
                 : LoginScreen(
                     key: ValueKey(_loginId),

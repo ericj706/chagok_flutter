@@ -1,17 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
 abstract final class ChagokColors {
-  static const paper = Color(0xFFFCFAF6);
-  static const ink = Color(0xFF211E19);
-  static const muted = Color(0xFF938C80);
-  static const line = Color(0xFFE8E3DA);
-  static const soft = Color(0xFFF3F0E9);
-  static const gold = Color(0xFFB49353);
-  static const goldLight = Color(0xFFF7EDD6);
-  static const green = Color(0xFF508B68);
-  static const greenLight = Color(0xFFE8F0E7);
-  static const red = Color(0xFFC65342);
-  static const redLight = Color(0xFFFCE9E4);
+  static const paper = Color(0xFFF6F7F9);
+  static const ink = Color(0xFF111C2D);
+  static const inkSecondary = Color(0xFF344054);
+  static const muted = Color(0xFF667085);
+  static const line = Color(0xFFE4E7EC);
+  static const soft = Color(0xFFEEF0F4);
+  static const surfaceWarm = Color(0xFFF8F9FB);
+  static const accent = Color(0xFFF05A28);
+  static const accentText = Color(0xFFB83B12);
+  static const accentSoft = Color(0xFFFFF1EC);
+  static const gold = accent;
+  static const goldLight = accentSoft;
+  static const green = Color(0xFF2E7D5B);
+  static const greenLight = Color(0xFFECF7F1);
+  static const red = Color(0xFFD9483B);
+  static const redLight = Color(0xFFFEF2F2);
 }
 
 ThemeData chagokTheme() {
@@ -22,7 +27,8 @@ ThemeData chagokTheme() {
     colorScheme: ColorScheme.fromSeed(
       seedColor: ChagokColors.ink,
       primary: ChagokColors.ink,
-      surface: ChagokColors.paper,
+      surface: Colors.white,
+      error: ChagokColors.red,
     ),
   );
   return base.copyWith(
@@ -106,7 +112,7 @@ class PageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 58,
+      height: 48,
       child: Row(
         children: [
           if (onBack != null)
@@ -142,35 +148,6 @@ class FieldLabel extends StatelessWidget {
       text,
       style: const TextStyle(fontSize: 11, color: ChagokColors.muted),
     ),
-  );
-}
-
-class Brand extends StatelessWidget {
-  const Brand({super.key});
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 24,
-        height: 24,
-        decoration: BoxDecoration(
-          color: ChagokColors.ink,
-          borderRadius: BorderRadius.circular(5),
-        ),
-        child: const Icon(
-          Icons.local_parking,
-          color: ChagokColors.paper,
-          size: 18,
-        ),
-      ),
-      const SizedBox(width: 8),
-      const Text(
-        'CHAGOK · 차곡',
-        style: TextStyle(fontSize: 15, letterSpacing: 1.8),
-      ),
-    ],
   );
 }
 

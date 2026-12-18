@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/models.dart';
 import '../data/parking_api.dart';
 import '../state/app_controller.dart';
+import 'chagok_logo.dart';
 import 'design.dart';
+import 'member_sidebar.dart';
 import 'dialogs.dart';
 import 'event_screens.dart';
 import 'parking_screens.dart';
@@ -18,7 +20,10 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  final _scaffold = GlobalKey<ScaffoldState>();
   int _tab = 1;
+  bool _sidebarCollapsed = false;
+  bool _floorsExpanded = true;
   List<BranchInfo> _branches = [];
   BranchParking? _parking;
   int? _branchId;
@@ -255,148 +260,128 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  void _selectTab(int tab) {
+    setState(() => _tab = tab);
+    _scaffold.currentState?.closeDrawer();
+  }
+
+  void _selectFloor(int id, {bool fromSidebar = false}) {
+    setState(() {
+      _tab = 1;
+      _floorId = id;
+      _seatId = null;
+    });
+    if (fromSidebar) _scaffold.currentState?.closeDrawer();
+  }
+
   @override
   Widget build(BuildContext context) {
     final member = controller.member;
     if (member == null) return const SizedBox.shrink();
     final vehicle = controller.selectedVehicle;
     final plate = vehicle?.plate ?? '등록된 차량 없음';
+    final wide = MediaQuery.sizeOf(context).width >= 760;
+    final sidebar = MemberSidebar(
+      collapsed: wide && _sidebarCollapsed,
+      floorsExpanded: _floorsExpanded,
+      selected: _tab,
+      floors: _parking?.floors ?? const [],
+      floorId: _floorId,
+      onSelected: _selectTab,
+      onFloorSelected: (id) => _selectFloor(id, fromSidebar: true),
+      onToggleFloors: () => setState(() => _floorsExpanded = !_floorsExpanded),
+      onToggleSidebar: wide
+          ? () => setState(() => _sidebarCollapsed = !_sidebarCollapsed)
+          : null,
+      onClose: wide ? null : () => _scaffold.currentState?.closeDrawer(),
+    );
+    final content = IndexedStack(
+      index: _tab,
+      sizing: StackFit.expand,
+      children: [
+        MembershipScreen(
+          member: member,
+          plate: plate,
+          parking: _parking,
+          onBack: () => setState(() => _tab = 1),
+        ),
+        MapScreen(
+          branches: _branches,
+          parking: _parking,
+          branchId: _branchId,
+          floorId: _floorId,
+          seatId: _seatId,
+          loading: _loading,
+          error: _error,
+          onRefresh: _refresh,
+          onBranchChanged: _loadBranch,
+          onFloorChanged: _selectFloor,
+          onSeatChanged: (id) => setState(() => _seatId = id),
+          onMembership: () => setState(() => _tab = 0),
+        ),
+        _FindCarScreen(
+          vehicles: controller.vehicles,
+          selectedVehicleId: vehicle?.id,
+          onSelect: controller.selectVehicle,
+          onManageVehicles: _manageVehicles,
+          location: _carLocation,
+          reportedSeatId: _reportedSeatId,
+          checked: _locationChecked,
+          loading: _findingCar,
+          error: _carError,
+          onFind: _findCar,
+          onShowMap: _showCarOnMap,
+        ),
+        EventNotificationsScreen(
+          api: controller.api,
+          active: _tab == 3,
+          onBack: () => setState(() => _tab = 1),
+        ),
+        _MyScreen(
+          member: member,
+          plate: plate,
+          vehicleType: vehicle?.description ?? '차량을 등록해주세요.',
+          vehicleCount: controller.vehicles.length,
+          onRegister: _manageVehicles,
+          onLogout: controller.logout,
+          onWithdraw: _withdrawMember,
+          withdrawing: _withdrawing,
+          onMembership: () => setState(() => _tab = 0),
+        ),
+      ],
+    );
     return Scaffold(
+      key: _scaffold,
+      appBar: wide
+          ? null
+          : AppBar(
+              toolbarHeight: 50,
+              centerTitle: false,
+              titleSpacing: 0,
+              title: const ChagokLogo(),
+              leading: const DrawerButton(),
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              shape: const Border(bottom: BorderSide(color: ChagokColors.line)),
+            ),
+      drawer: wide ? null : Drawer(width: 220, child: sidebar),
       body: SafeArea(
-        bottom: false,
-        child: IndexedStack(
-          index: _tab,
+        child: Row(
           children: [
-            MembershipScreen(
-              member: member,
-              plate: plate,
-              parking: _parking,
-              onBack: () => setState(() => _tab = 1),
-            ),
-            MapScreen(
-              branches: _branches,
-              parking: _parking,
-              branchId: _branchId,
-              floorId: _floorId,
-              seatId: _seatId,
-              loading: _loading,
-              error: _error,
-              onRefresh: _refresh,
-              onBranchChanged: _loadBranch,
-              onFloorChanged: (id) => setState(() {
-                _floorId = id;
-                _seatId = null;
-              }),
-              onSeatChanged: (id) => setState(() => _seatId = id),
-              onMembership: () => setState(() => _tab = 0),
-            ),
-            _FindCarScreen(
-              vehicles: controller.vehicles,
-              selectedVehicleId: vehicle?.id,
-              onSelect: controller.selectVehicle,
-              onManageVehicles: _manageVehicles,
-              location: _carLocation,
-              reportedSeatId: _reportedSeatId,
-              checked: _locationChecked,
-              loading: _findingCar,
-              error: _carError,
-              onFind: _findCar,
-              onShowMap: _showCarOnMap,
-            ),
-            EventNotificationsScreen(
-              api: controller.api,
-              active: _tab == 3,
-              onBack: () => setState(() => _tab = 1),
-            ),
-            _MyScreen(
-              member: member,
-              plate: plate,
-              vehicleType: vehicle?.description ?? '차량을 등록해주세요.',
-              vehicleCount: controller.vehicles.length,
-              onRegister: _manageVehicles,
-              onLogout: controller.logout,
-              onWithdraw: _withdrawMember,
-              withdrawing: _withdrawing,
-              onMembership: () => setState(() => _tab = 0),
+            if (wide) sidebar,
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1000),
+                  child: content,
+                ),
+              ),
             ),
           ],
         ),
-      ),
-      bottomNavigationBar: _BottomNav(
-        selected: _tab,
-        onSelected: (tab) => setState(() => _tab = tab),
       ),
     );
   }
-}
-
-class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.selected, required this.onSelected});
-  final int selected;
-  final ValueChanged<int> onSelected;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: ChagokColors.paper,
-      border: Border(top: BorderSide(color: ChagokColors.line)),
-    ),
-    child: SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            for (final (index, item) in const [
-              (Icons.home_outlined, '홈'),
-              (Icons.map_outlined, '주차 지도'),
-              (Icons.document_scanner_outlined, '내 차 찾기'),
-              (Icons.notifications_none_rounded, '알림'),
-              (Icons.person_outline, 'MY'),
-            ].indexed)
-              Expanded(
-                child: Semantics(
-                  selected: index == selected,
-                  button: true,
-                  child: InkWell(
-                    key: ValueKey('nav-$index'),
-                    onTap: () => onSelected(index),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            item.$1,
-                            size: 22,
-                            color: index == selected
-                                ? ChagokColors.ink
-                                : ChagokColors.muted,
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            item.$2,
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: index == selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: index == selected
-                                  ? ChagokColors.ink
-                                  : ChagokColors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ),
-  );
 }
 
 class _FindCarScreen extends StatelessWidget {

@@ -61,7 +61,7 @@ class ParkingMap extends StatelessWidget {
           runSpacing: 8,
           children: [
             _Legend(ChagokColors.green, '빈자리'),
-            _Legend(Color(0xFFE7E4DC), '주차 중'),
+            _Legend(ChagokColors.line, '주차 중'),
             _Legend(ChagokColors.goldLight, '확인 중'),
             _Legend(ChagokColors.soft, '운영 중지'),
           ],
@@ -76,7 +76,7 @@ class ParkingMap extends StatelessWidget {
         ? ChagokColors.soft
         : switch (seat.occupancy) {
             'EMPTY' => ChagokColors.greenLight,
-            'OCCUPIED' => const Color(0xFFE7E4DC),
+            'OCCUPIED' => ChagokColors.line,
             _ => ChagokColors.goldLight,
           };
     final selected = selectedSeatId == seat.id;
