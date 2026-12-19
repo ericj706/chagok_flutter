@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
 import '../data/parking_api.dart';
+import '../data/push_messaging.dart';
 import '../state/app_controller.dart';
 import 'design.dart';
 import 'dialogs.dart';
 import 'parking_screens.dart';
+import 'push_registration_panel.dart';
 import 'vehicle_screens.dart';
 
 class AppShell extends StatefulWidget {
@@ -17,6 +21,8 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  static const _notificationsTab = 3;
+
   int _tab = 1;
   List<BranchInfo> _branches = [];
   BranchParking? _parking;
@@ -34,6 +40,8 @@ class _AppShellState extends State<AppShell> {
   int? _selectedVehicleId;
   int _findVersion = 0;
   bool _withdrawing = false;
+  StreamSubscription<PushMessage>? _foregroundPushSubscription;
+  ScaffoldMessengerState? _pushMessenger;
 
   AppController get controller => widget.controller;
 
@@ -42,17 +50,29 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     _selectedVehicleId = controller.selectedVehicleId;
     controller.addListener(_controllerChanged);
+    if (controller.consumePushOpenRequest()) _tab = _notificationsTab;
+    _foregroundPushSubscription = controller.foregroundPushMessages.listen(
+      _showPushMessage,
+    );
     _loadBranches();
   }
 
   @override
   void dispose() {
     controller.removeListener(_controllerChanged);
+    unawaited(_foregroundPushSubscription?.cancel());
     super.dispose();
   }
 
   void _controllerChanged() {
     if (!mounted) return;
+    if (!controller.loggedIn) {
+      _pushMessenger
+        ?..clearSnackBars()
+        ..removeCurrentSnackBar();
+      _pushMessenger = null;
+    }
+    if (controller.consumePushOpenRequest()) _openNotifications();
     if (_selectedVehicleId != controller.selectedVehicleId) {
       _findVersion++;
       setState(() {
@@ -66,6 +86,47 @@ class _AppShellState extends State<AppShell> {
     } else {
       setState(() {});
     }
+  }
+
+  void _openNotifications() {
+    if (!mounted || !controller.loggedIn) return;
+    final shellRoute = ModalRoute.of(context);
+    if (shellRoute != null && !shellRoute.isCurrent) {
+      Navigator.of(context).popUntil((route) => route == shellRoute);
+    }
+    if (_tab != _notificationsTab) setState(() => _tab = _notificationsTab);
+  }
+
+  void _showPushMessage(PushMessage message) {
+    if (!mounted || !controller.loggedIn) return;
+    final title = message.title?.trim() ?? '';
+    final body = message.body?.trim() ?? '';
+    if (title.isEmpty && body.isEmpty) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    _pushMessenger = messenger;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (title.isNotEmpty)
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            if (body.isNotEmpty)
+              Text(body, maxLines: 3, overflow: TextOverflow.ellipsis),
+          ],
+        ),
+        action: message.type == 'TEST'
+            ? SnackBarAction(label: '열기', onPressed: _openNotifications)
+            : null,
+      ),
+    );
   }
 
   String _message(Object error) =>
@@ -302,7 +363,10 @@ class _AppShellState extends State<AppShell> {
               onFind: _findCar,
               onShowMap: _showCarOnMap,
             ),
-            MovementScreen(onBack: () => setState(() => _tab = 1)),
+            MovementScreen(
+              onBack: () => setState(() => _tab = 1),
+              pushStatus: PushRegistrationPanel(controller: controller),
+            ),
             _MyScreen(
               member: member,
               plate: plate,

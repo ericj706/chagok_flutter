@@ -46,3 +46,27 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local secrets (keep example files free of real credentials)
+.env
+.env.*
+!.env.example
+!.env.template
+service-account*.json
+service_account*.json
+*firebase-adminsdk*.json
+application_default_credentials.json
+
+# Private keys and app signing credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+
+# Local Firebase configuration; commit config/*.example instead
+/android/app/google-services.json
+/lib/firebase_options.dart
+/web/firebase-push-config.js
