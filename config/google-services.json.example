@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "324534633353",
-    "project_id": "chagok-5d7fd",
-    "storage_bucket": "chagok-5d7fd.firebasestorage.app"
+    "project_number": "YOUR_PROJECT_NUMBER",
+    "project_id": "YOUR_PROJECT_ID",
+    "storage_bucket": "YOUR_PROJECT_ID.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:324534633353:android:ce41fb714837ba92029758",
+        "mobilesdk_app_id": "1:YOUR_PROJECT_NUMBER:android:YOUR_ANDROID_APP_ID",
         "android_client_info": {
           "package_name": "com.example.chagok_app"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": ""
+          "current_key": "YOUR_ANDROID_API_KEY"
         }
       ],
       "services": {

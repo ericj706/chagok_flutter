@@ -46,9 +46,17 @@ _initializePushMessaging() async {
         reason: null,
       );
     }
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
+    final options = DefaultFirebaseOptions.currentPlatform;
+    if (options.apiKey.trim().isEmpty ||
+        options.apiKey.contains('YOUR_') ||
+        options.projectId.contains('YOUR_') ||
+        options.appId.contains('YOUR_')) {
+      return (
+        messaging: null,
+        reason: 'lib/firebase_options.dart에 실제 Firebase 설정 값을 입력하면 푸시 알림을 사용할 수 있습니다.',
+      );
+    }
+    await Firebase.initializeApp(options: options);
     return (messaging: FirebasePushMessaging(), reason: null);
   } on WebPushConfigurationException catch (error) {
     return (messaging: null, reason: error.message);

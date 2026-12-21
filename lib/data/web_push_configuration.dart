@@ -54,7 +54,9 @@ class WebPushConfiguration {
 
   static String _required(Map<String, dynamic> values, String name) {
     final value = values[name];
-    if (value is! String || value.trim().isEmpty) {
+    if (value is! String ||
+        value.trim().isEmpty ||
+        value.contains('YOUR_')) {
       throw WebPushConfigurationException(
         'web/firebase-push-config.js의 $name 값을 Firebase 콘솔에서 복사해 입력해주세요.',
       );

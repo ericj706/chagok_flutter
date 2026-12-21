@@ -53,10 +53,10 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: '',
-    appId: '1:324534633353:android:ce41fb714837ba92029758',
-    messagingSenderId: '324534633353',
-    projectId: 'chagok-5d7fd',
-    storageBucket: 'chagok-5d7fd.firebasestorage.app',
+    apiKey: 'YOUR_ANDROID_API_KEY',
+    appId: '1:YOUR_PROJECT_NUMBER:android:YOUR_ANDROID_APP_ID',
+    messagingSenderId: 'YOUR_PROJECT_NUMBER',
+    projectId: 'YOUR_PROJECT_ID',
+    storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
   );
 }

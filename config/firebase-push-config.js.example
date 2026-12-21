@@ -9,17 +9,17 @@
  */
 globalThis.chagokFirebaseWebConfig = Object.freeze({
   firebase: Object.freeze({
-      apiKey: "",
-    authDomain: "chagok-5d7fd.firebaseapp.com",
-    projectId: "chagok-5d7fd",
-    storageBucket: "chagok-5d7fd.firebasestorage.app",
-    messagingSenderId: "324534633353",
-    appId: "1:324534633353:web:4f638b5501c19de8029758"
+    apiKey: "YOUR_WEB_API_KEY",
+    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
+    messagingSenderId: "YOUR_PROJECT_NUMBER",
+    appId: "1:YOUR_PROJECT_NUMBER:web:YOUR_WEB_APP_ID",
   }),
 
   // 프로젝트 설정 > 클라우드 메시징 > 웹 구성 > 웹 푸시 인증서의 공개키(Key pair)입니다.
   // 별도의 서비스 계정 개인키나 Firebase API 키가 아닙니다.
-  vapidKey: '',
+  vapidKey: 'YOUR_WEB_VAPID_PUBLIC_KEY',
 
   // 현재 설치된 firebase_core_web 4.3.0의 지원 버전과 맞췄습니다.
   // FlutterFire를 업그레이드할 때 firebase_core_web/lib/src/firebase_sdk_version.dart를 확인합니다.
