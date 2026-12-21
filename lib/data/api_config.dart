@@ -11,12 +11,16 @@ abstract final class ApiConfig {
     return 'http://localhost:8080';
   }
 
-  // 토스 결제위젯 클라이언트 키 (Spring .env의 TOSS_SECRET_KEY와 같은 세트여야 함)
-  // 기본값은 토스 문서용 위젯 테스트 키, 바꿀 때: --dart-define=TOSS_CLIENT_KEY=test_gck_...
-  static const tossClientKey = String.fromEnvironment(
-    'TOSS_CLIENT_KEY',
-    defaultValue: '토스api키넣기',
-  );
+  // 토스 결제위젯 클라이언트 키 (개발자센터 > 결제위젯 연동 키 > test_gck_...)
+  // Spring .env의 TOSS_SECRET_KEY(test_gsk_...)와 같은 세트여야 함
+  // 실행할 때: flutter run --dart-define=TOSS_CLIENT_KEY=test_gck_...
+  static const tossClientKey = String.fromEnvironment('TOSS_CLIENT_KEY');
+
+  // 토스 결제창을 쓸지: 키가 있고 안드로이드·iOS일 때만 (윈도우·웹은 모의 결제)
+  static bool get useTossPayment =>
+      tossClientKey.isNotEmpty &&
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
   // 지점 목록 API가 없으므로 조회할 지점 ID만 실행 설정으로 받습니다.
   static List<int> get branchIds => const String.fromEnvironment(

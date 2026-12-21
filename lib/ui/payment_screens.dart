@@ -1,5 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:tosspayments_widget_sdk_flutter/model/payment_info.dart';
+import 'package:tosspayments_widget_sdk_flutter/model/payment_widget_options.dart';
+import 'package:tosspayments_widget_sdk_flutter/model/tosspayments_result.dart';
+import 'package:tosspayments_widget_sdk_flutter/payment_widget.dart';
+import 'package:tosspayments_widget_sdk_flutter/widgets/agreement.dart';
+import 'package:tosspayments_widget_sdk_flutter/widgets/payment_method.dart';
 
+import '../data/api_config.dart';
 import '../data/models.dart';
 import '../data/parking_api.dart';
 import 'design.dart';
@@ -156,8 +163,9 @@ class _ParkingPayCardState extends State<ParkingPayCard> {
   }
 }
 
-// 결제 화면 (모의 결제): 금액 확인 → 결제하기 → 서버 승인
-// 실제 토스 결제창은 안드로이드·iOS 앱에서만 열려서, 시연은 서버 모의 승인으로 진행
+// 결제 화면: 금액 확인 → 결제하기 → 서버 승인
+// - 토스 키가 있고 안드로이드·iOS면: 토스 결제위젯(결제수단·약관) → 결제창 → 받은 paymentKey로 서버 승인
+// - 그 외(윈도우·웹, 키 없음): 서버 모의 승인 (결제키는 MOCK-주문번호, 서버 TOSS_MOCK=true일 때만 성공)
 class PaymentScreen extends StatefulWidget {
   const PaymentScreen({super.key, required this.api, required this.ready, required this.plate});
   final ParkingApi api;
@@ -169,23 +177,113 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
+  static const _methodsSelector = 'payment-methods';
+  static const _agreementSelector = 'agreement';
+
+  final bool _useToss = ApiConfig.useTossPayment;
   bool _paying = false;
+
+  PaymentWidget? _paymentWidget;
+  PaymentMethodWidgetControl? _methodControl;
+  AgreementWidgetControl? _agreementControl;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_useToss) _initTossWidget();
+  }
+
+  // 토스 결제위젯 준비: 결제수단·약관 위젯 렌더링 (금액은 서버가 계산한 값)
+  void _initTossWidget() {
+    final paymentWidget = PaymentWidget(
+      clientKey: ApiConfig.tossClientKey,
+      customerKey: widget.ready.customerKey, // 서버가 준 회원 식별값 (member-회원번호)
+    );
+    _paymentWidget = paymentWidget;
+    _renderTossWidget(paymentWidget);
+  }
+
+  Future<void> _renderTossWidget(PaymentWidget paymentWidget) async {
+    try {
+      _methodControl = await paymentWidget.renderPaymentMethods(
+        selector: _methodsSelector,
+        amount: Amount(value: widget.ready.amount, currency: Currency.KRW, country: 'KR'),
+      );
+    } catch (error) {
+      _showError('결제수단을 불러오지 못했어요. $error');
+    }
+    try {
+      _agreementControl = await paymentWidget.renderAgreement(selector: _agreementSelector);
+    } catch (error) {
+      _showError('약관을 불러오지 못했어요. $error');
+    }
+  }
+
+  void _showError(String message) {
+    if (mounted) showNotice(context, message);
+  }
 
   Future<void> _pay() async {
     setState(() => _paying = true);
     try {
-      // 서버가 금액을 다시 확인하고 승인 (모의 결제라 결제키는 MOCK-주문번호)
-      await widget.api.confirmPayment(
-        paymentKey: 'MOCK-${widget.ready.orderId}',
-        orderId: widget.ready.orderId,
-        amount: widget.ready.amount,
-      );
-      if (mounted) Navigator.of(context).pop(true);
+      final done = _useToss ? await _payWithToss() : await _payMock();
+      if (done && mounted) Navigator.of(context).pop(true);
     } catch (error) {
-      if (mounted) showNotice(context, error.toString());
+      _showError(error.toString());
     } finally {
       if (mounted) setState(() => _paying = false);
     }
+  }
+
+  // 모의 결제: 서버가 금액을 다시 확인하고 승인
+  Future<bool> _payMock() async {
+    await widget.api.confirmPayment(
+      paymentKey: 'MOCK-${widget.ready.orderId}',
+      orderId: widget.ready.orderId,
+      amount: widget.ready.amount,
+    );
+    return true;
+  }
+
+  // 토스 결제: 결제창 인증 → 성공 값(paymentKey·orderId·amount)으로 서버가 최종 승인
+  Future<bool> _payWithToss() async {
+    final paymentWidget = _paymentWidget;
+    if (paymentWidget == null || _methodControl == null || _agreementControl == null) {
+      _showError('결제위젯을 불러오는 중이에요. 잠시 후 다시 눌러 주세요.');
+      return false;
+    }
+    final agreement = await _agreementControl!.getAgreementStatus().timeout(const Duration(seconds: 5));
+    if (agreement.agreedRequiredTerms != true) {
+      _showError('필수 약관에 동의해 주세요.');
+      return false;
+    }
+
+    final Result result = await paymentWidget.requestPayment(
+      paymentInfo: PaymentInfo(orderId: widget.ready.orderId, orderName: widget.ready.orderName),
+    );
+
+    final success = result.success;
+    if (success != null) {
+      // 결제창 성공은 인증만 끝난 상태: 서버가 저장한 금액과 비교한 뒤 토스에 승인 요청
+      await widget.api.confirmPayment(
+        paymentKey: success.paymentKey,
+        orderId: success.orderId,
+        amount: num.parse('${success.amount}').toInt(),
+      );
+      return true;
+    }
+
+    final fail = result.fail;
+    if (fail != null) {
+      // 결제창 실패·취소 → 서버에 기록 (READY → FAILED)
+      await widget.api.failPayment(
+        orderId: widget.ready.orderId,
+        code: fail.errorCode,
+        message: fail.errorMessage,
+      );
+      _showError('결제가 취소되었거나 실패했어요. (${fail.errorMessage})');
+    }
+    return false;
   }
 
   Widget _row(String label, String value) => Padding(
@@ -214,12 +312,23 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 const SizedBox(height: 20),
                 _row('상품', widget.ready.orderName),
                 _row('주문번호', widget.ready.orderId.substring(0, 15)),
-                _row('결제 수단', '테스트 결제'),
-                const SizedBox(height: 12),
-                const Text(
-                  '시연용 모의 결제입니다. 실제 금액은 결제되지 않아요.',
-                  style: TextStyle(fontSize: 11, color: ChagokColors.muted, height: 1.6),
-                ),
+                if (_useToss && _paymentWidget != null) ...[
+                  // 토스 결제위젯: 결제수단 선택 + 약관 동의
+                  PaymentMethodWidget(paymentWidget: _paymentWidget!, selector: _methodsSelector),
+                  AgreementWidget(paymentWidget: _paymentWidget!, selector: _agreementSelector),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '토스페이먼츠 테스트 결제입니다. 실제 금액은 결제되지 않아요.',
+                    style: TextStyle(fontSize: 11, color: ChagokColors.muted, height: 1.6),
+                  ),
+                ] else ...[
+                  _row('결제 수단', '테스트 결제'),
+                  const SizedBox(height: 12),
+                  const Text(
+                    '시연용 모의 결제입니다. 실제 금액은 결제되지 않아요.',
+                    style: TextStyle(fontSize: 11, color: ChagokColors.muted, height: 1.6),
+                  ),
+                ],
               ],
             ),
           ),
