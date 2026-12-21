@@ -29,6 +29,12 @@ jobs:
           channel: stable
           cache: true
 
+      - name: 빈 Firebase 설정 예제 준비
+        run: |
+          cp config/firebase_options.dart.example lib/firebase_options.dart
+          cp config/google-services.json.example android/app/google-services.json
+          cp config/firebase-push-config.js.example web/firebase-push-config.js
+
       - name: 잠금 파일 기준 의존성 설치
         run: flutter pub get --enforce-lockfile
 

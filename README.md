@@ -5,6 +5,21 @@
 
 ## 실행
 
+처음 내려받은 환경에서는 실행 전에 설정 예제를 복사합니다. 실제 설정 파일은
+Git에서 제외하며, 저장소의 예제에는 API 키와 VAPID 공개키를 빈 값으로 둡니다.
+이미 실제 설정 파일이 있는 환경에서는 아래 명령을 다시 실행하지 마세요.
+
+```powershell
+Copy-Item config/firebase_options.dart.example lib/firebase_options.dart
+Copy-Item config/google-services.json.example android/app/google-services.json
+Copy-Item config/firebase-push-config.js.example web/firebase-push-config.js
+```
+
+FCM을 사용하려면 Android 설정은 아래 FlutterFire 설정 절차로 생성하고,
+웹 설정은 `web/firebase-push-config.js`에 본인의 Firebase API 키와 VAPID 공개키를 입력합니다.
+빈 예제만 복사한 상태에서는 푸시 등록이 동작하지 않습니다.
+CI는 분석·테스트·웹 빌드를 위해 빈 설정 예제를 복사합니다.
+
 Java 서버를 먼저 8080 포트에서 실행한 후 이 프로젝트 폴더에서 실행합니다.
 
 ```powershell
@@ -71,8 +86,84 @@ JWT는 앱 실행 중 메모리에 보관하며 보호 API에 Bearer 헤더로 �
 로그인 정보를 비우고 로그인 화면으로 돌아갑니다. 로그아웃은 앱의 토큰을 삭제하며,
 현재 서버에는 토큰 폐기·Refresh Token API가 없습니다.
 
-정산, 알림, 거리 기반 추천, 본인 인증, 서류 업로드, 계정 찾기는 API가 없어
+정산, 알림 내역 조회, 거리 기반 추천, 본인 인증, 서류 업로드, 계정 찾기는 API가 없어
 요청하지 않습니다. 제공하지 않는 기능은 준비 중으로 표시합니다.
+
+## localhost:64017 웹 FCM
+
+Chrome에서도 회원 푸시를 수신하도록 연결했습니다. 사용자가 Firebase 콘솔에서 웹 앱을 등록하고
+`web/firebase-push-config.js`의 **웹 앱 설정과 VAPID 공개키**를 먼저 입력해야 합니다.
+설정 파일은 Flutter 앱과 Service Worker가 함께 읽으며 Android용 설정은 유지합니다.
+
+VS Code에서 **차곡 웹 FCM (localhost:64017)** 구성을 선택하거나 다음 명령을 직접 실행합니다.
+
+```powershell
+.\flutter\bin\flutter.bat run -d chrome --web-hostname=localhost --web-port=64017 --dart-define=API_BASE_URL=http://localhost:8080
+```
+
+회원 로그인 → 알림 탭 → **브라우저 알림 허용 및 등록** → 권한 허용 순서로 기기를 등록합니다.
+이미 권한을 허용했다면 로그인 후 자동 재등록하며, 기존 회원도 사용할 수 있습니다.
+React 관리자에서 `WEB` 대상과 설치 UUID를 골라 발송하면 전면에서는 앱 안 안내와 최근 수신,
+후면에서는 브라우저 알림을 확인할 수 있습니다. 서버는 수정한 코드로 재시작해야 합니다.
+
+Firebase 콘솔 설정, 실행 순서와 오류별 확인 방법은 [웹 FCM 로컬 안내](docs/FCM_WEB_LOCAL.md)에 정리했습니다.
+이번 웹 FCM 변경에서는 앱·서버 실행, 빌드, 테스트, 실제 발송을 수행하지 않았습니다.
+
+## Android 회원 푸시
+
+알림 탭에서 푸시 기기 등록 상태와 설치 UUID를 확인하고 **푸시 기기 다시 등록**으로 재시도할 수 있습니다.
+관리자 React 대시보드에서 이 UUID의 기기를 선택하면 서버 `.env`에 대상 UUID를 입력하지 않아도 됩니다.
+등록·선택 발송의 전체 순서는 [FCM 구현 안내](../FCM_IMPLEMENTATION.md)를 참고하세요.
+
+1. Spring과 같은 Firebase 프로젝트에 Android 앱 `com.example.chagok_app`을 등록하고
+   Firebase Cloud Messaging API를 활성화합니다. Android 7.0(API 24) 이상의 Google Play 서비스 탑재 기기나
+   Google Play를 지원하는 에뮬레이터를 사용합니다. [Firebase 설정](https://firebase.google.com/docs/flutter/setup)
+2. Firebase CLI를 설치하고 로그인한 후 이 프로젝트에서 FlutterFire 설정을 생성합니다.
+
+   ```powershell
+   firebase login
+   dart pub global activate flutterfire_cli
+   $firebaseProjectId = Read-Host 'Spring의 Firebase 프로젝트 ID'
+   flutterfire configure --project=$firebaseProjectId --platforms=android --android-package-name=com.example.chagok_app --out=lib/firebase_options.dart
+   ```
+
+   FlutterFire로 `lib/firebase_options.dart`와 `android/app/google-services.json`을 설정합니다.
+   저장소의 기본 `firebase_options.dart`는 프로젝트 설정 생성 전에도 앱을 실행할 수 있게 합니다.
+   Chrome 수신은 위의 웹 FCM 설정을 사용합니다. Android 설정은 이 절차대로 유지합니다.
+3. Spring은 `chagok_java/README.md`의 **회원용 FCM 푸시** 절차에 따라 같은 프로젝트 ID, 발송 권한이 있는
+   ADC(Application Default Credentials), `local` 프로필로 실행합니다. 서비스 계정 키는 Spring의 실행 환경에
+   보관합니다.
+4. Android에서 디버그 빌드를 실행하고 회원으로 로그인합니다. Android 13 이상에서는 알림 권한을 허용합니다.
+   앱은 FID를 받으면 자체 저장한 설치별 UUID와 회원 JWT로 기기를 등록합니다. FID가 갱신돼도 UUID를 유지하며,
+   로그아웃/JWT 만료 시 회원 세션만 비우고 기기 해제 API를 호출하지 않아 서버 등록을 유지합니다.
+   같은 설치에서 다른 회원으로 로그인하면 같은 UUID 행을 새 회원으로 갱신합니다. 등록이 성공하면 Flutter 실행 로그에
+   `차곡 푸시 등록 완료 (installationId=...)`가 표시됩니다.
+
+### Spring 테스트 발송으로 확인
+
+Spring 로컬 서버가 실행 중인 PC의 별도 PowerShell에서 같은 회원의 JWT와 앱 로그의 `installationId`를 사용합니다.
+회원 JWT는 해당 계정의 `POST /login_member` 응답에서 확인할 수 있습니다.
+
+```powershell
+$installationId = Read-Host '앱 로그의 installationId'
+$jwt = Read-Host '같은 회원의 JWT'
+$url = "http://localhost:8080/api/me/push-installations/$installationId/test"
+$headers = @{ Authorization = "Bearer $jwt" }
+(Invoke-WebRequest -UseBasicParsing -Method Post -Uri $url -Headers $headers).StatusCode
+```
+
+각 상태에서 `POST`를 다시 실행하고 `204` 응답과 다음 동작을 확인합니다.
+
+| 앱 상태 | 확인할 동작 |
+| --- | --- |
+| 사용 중 | 앱 안에 알림 제목과 본문이 표시되고 **열기**를 누르면 알림 탭으로 이동합니다. |
+| 홈 버튼으로 백그라운드 전환 | Android 알림창에 알림이 표시되고 누르면 앱의 알림 탭이 열립니다. |
+| 최근 앱 목록에서 종료 | Android 알림을 누른 뒤 회원 로그인을 완료하면 알림 탭이 한 번 열립니다. |
+
+로그아웃한 뒤에도 관리자 기기 목록에 같은 UUID가 남아 있어야 합니다. 관리자에서 해당 기기로 발송하면
+후면에서는 기존 OS/브라우저 알림을, 전면 로그인 화면에서는 개인정보 없는 고정 TEST 문구를 표시합니다.
+수정된 Java 서버는 확인 표시 없는 구버전 DELETE도 보존합니다. 명시적인 기기 해제 API는 `?confirm=true`를 사용합니다.
+회원 탈퇴·명시적 기기 해제·Firebase UNREGISTERED 정리는 별도이며, 등록 유지가 FID의 영구 유효성을 뜻하지는 않습니다.
 
 ## 확인
 
@@ -82,5 +173,10 @@ flutter test
 flutter build web
 ```
 
+Windows에서 한글 경로 때문에 셰이더 컴파일러(`impellerc`)가 종료되면 영문 프로젝트 경로에서 다시 실행합니다.
+
 테스트는 실제 API 경로·요청·JWT 헤더·오류 응답을 모의 서버로 검증합니다.
 실제 DB에 접속하는 테스트는 포함하지 않습니다.
+푸시 자동 테스트 코드에서는 Firebase 대역으로 등록과 FID 갱신, 로그아웃 후 등록 유지, 권한 거부,
+알림 표시와 TEST 알림 탭 이동을 확인합니다.
+이번 로그아웃 정책 변경에서는 테스트 코드를 갱신했으며 앱 실행/빌드/테스트/실제 발송은 수행하지 않았습니다.

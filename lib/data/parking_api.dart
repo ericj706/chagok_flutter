@@ -83,8 +83,10 @@ class ParkingApi implements EventApi {
     Json? body,
     Map<String, String>? query,
     bool authenticated = true,
+    String? sessionJwt,
+    int? expectedStatus,
   }) async {
-    final requestToken = token;
+    final requestToken = sessionJwt ?? token;
     final request = http.Request(
       method,
       Uri.parse('$baseUrl$path').replace(queryParameters: query),
@@ -115,6 +117,7 @@ class ParkingApi implements EventApi {
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         if (authenticated &&
+            sessionJwt == null &&
             response.statusCode == 401 &&
             token == requestToken) {
           token = null;
@@ -124,6 +127,12 @@ class ParkingApi implements EventApi {
             ? decoded['message'] as String
             : '요청을 처리하지 못했습니다. 잠시 후 다시 시도해주세요.';
         throw ApiException(message, status: response.statusCode);
+      }
+      if (expectedStatus != null && response.statusCode != expectedStatus) {
+        throw ApiException(
+          '서버 응답 형식을 확인할 수 없습니다.',
+          status: response.statusCode,
+        );
       }
       if (decoded == null && response.statusCode != 204) {
         throw const ApiException('서버 응답 형식을 확인할 수 없습니다.');
@@ -167,6 +176,35 @@ class ParkingApi implements EventApi {
 
   Future<Json> currentUser() async =>
       await _request('GET', '/auth/user') as Json;
+
+  Future<void> registerPushInstallation({
+    required String installationId,
+    required String fid,
+    required String platform,
+    required String jwt,
+  }) async {
+    await _request(
+      'PUT',
+      '/api/me/push-installations/${Uri.encodeComponent(installationId)}',
+      body: {'fid': fid, 'platform': platform},
+      sessionJwt: jwt,
+      expectedStatus: 204,
+    );
+  }
+
+  Future<void> unregisterPushInstallation({
+    required String installationId,
+    required String jwt,
+  }) async {
+    await _request(
+      'DELETE',
+      '/api/me/push-installations/${Uri.encodeComponent(installationId)}',
+      // 이 메서드는 사용자가 명시적으로 등록 해제를 선택할 때만 사용합니다. 일반 로그아웃에서는 호출하지 않습니다.
+      query: {'confirm': 'true'},
+      sessionJwt: jwt,
+      expectedStatus: 204,
+    );
+  }
 
   Future<void> withdrawMember(int memberId) async {
     await _request(

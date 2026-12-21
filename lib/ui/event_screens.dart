@@ -13,10 +13,12 @@ class EventNotificationsScreen extends StatefulWidget {
     required this.api,
     required this.active,
     required this.onBack,
+    this.pushStatus,
   });
   final EventApi api;
   final bool active;
   final VoidCallback onBack;
+  final Widget? pushStatus;
 
   @override
   State<EventNotificationsScreen> createState() =>
@@ -130,6 +132,10 @@ class _EventNotificationsScreenState extends State<EventNotificationsScreen>
                 style: TextStyle(fontSize: 12, color: ChagokColors.muted),
               ),
               const SizedBox(height: 24),
+              if (widget.pushStatus case final pushStatus?) ...[
+                pushStatus,
+                const SizedBox(height: 20),
+              ],
               if (_event case final event?)
                 Material(
                   color: Colors.white,

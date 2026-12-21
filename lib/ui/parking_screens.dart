@@ -300,27 +300,32 @@ class VipCard extends StatelessWidget {
 }
 
 class MovementScreen extends StatelessWidget {
-  const MovementScreen({super.key, required this.onBack});
+  const MovementScreen({super.key, required this.onBack, this.pushStatus});
   final VoidCallback onBack;
+  final Widget? pushStatus;
 
   @override
   Widget build(BuildContext context) => Column(
     children: [
       PageHeader(title: '알림', onBack: onBack),
-      const Expanded(
-        child: Center(
+      Expanded(
+        child: SingleChildScrollView(
           child: Padding(
-            padding: EdgeInsets.all(24),
+            padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                if (pushStatus != null) ...[
+                  pushStatus!,
+                  const SizedBox(height: 24),
+                ],
+                const Icon(
                   Icons.notifications_none_rounded,
                   size: 48,
                   color: ChagokColors.gold,
                 ),
-                SizedBox(height: 18),
-                Text('주차 알림은 준비 중입니다.'),
+                const SizedBox(height: 18),
+                const Text('주차 알림은 준비 중입니다.'),
               ],
             ),
           ),

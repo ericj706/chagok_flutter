@@ -3,16 +3,17 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/parking_api.dart';
+import '../state/app_controller.dart';
 import 'design.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({
     super.key,
-    required this.api,
+    required this.controller,
     required this.onBack,
     required this.onRegistered,
   });
-  final ParkingApi api;
+  final AppController controller;
   final VoidCallback onBack;
   final ValueChanged<String> onRegistered;
 
@@ -28,6 +29,9 @@ class _SignupScreenState extends State<SignupScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
   bool _busy = false;
+  bool _receiveMessages = false;
+  bool _requestingPermission = false;
+  String? _permissionMessage;
   String? _error;
 
   @override
@@ -45,11 +49,12 @@ class _SignupScreenState extends State<SignupScreen> {
       _error = null;
     });
     try {
-      await widget.api.signup(
+      await widget.controller.signup(
         loginId: _id.text.trim(),
         password: _password.text,
         name: _name.text.trim(),
         phone: _phone.text.trim(),
+        receiveMessages: _receiveMessages,
       );
       if (mounted) widget.onRegistered(_id.text.trim());
     } on ApiException catch (error) {
@@ -59,6 +64,25 @@ class _SignupScreenState extends State<SignupScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _changeMessageConsent(bool? accepted) async {
+    if (_busy || _requestingPermission) return;
+    setState(() {
+      _receiveMessages = accepted == true;
+      _permissionMessage = null;
+      _requestingPermission = _receiveMessages;
+    });
+    if (!_receiveMessages) return;
+    // 체크한 사용자 동작 안에서 권한을 요청해야 웹에서도 권한 창을 열 수 있습니다.
+    final allowed = await widget.controller.requestSignupPushPermission();
+    if (!mounted) return;
+    setState(() {
+      _requestingPermission = false;
+      _permissionMessage = allowed
+          ? '로그인하면 이 기기로 공지사항 알림을 받을 수 있어요.'
+          : '기기 알림 권한이 필요합니다. 로그인 후 알림 화면에서 다시 연결할 수 있어요.';
+    });
   }
 
   Widget _field(
@@ -97,7 +121,10 @@ class _SignupScreenState extends State<SignupScreen> {
   Widget build(BuildContext context) => SafeArea(
     child: Column(
       children: [
-        PageHeader(title: '회원가입', onBack: _busy ? null : widget.onBack),
+        PageHeader(
+          title: '회원가입',
+          onBack: _busy || _requestingPermission ? null : widget.onBack,
+        ),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
@@ -148,6 +175,28 @@ class _SignupScreenState extends State<SignupScreen> {
                     maxLength: 20,
                     required: false,
                   ),
+                  CheckboxListTile(
+                    key: const ValueKey('signup-message-consent'),
+                    value: _receiveMessages,
+                    onChanged: _busy || _requestingPermission
+                        ? null
+                        : _changeMessageConsent,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text('공지사항 알림 수신 동의 (선택)'),
+                    subtitle: const Text('동의하지 않아도 회원가입할 수 있어요.'),
+                  ),
+                  if (_permissionMessage case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        message,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: ChagokColors.muted,
+                        ),
+                      ),
+                    ),
                   if (_error != null) ...[
                     Text(
                       _error!,
@@ -159,7 +208,7 @@ class _SignupScreenState extends State<SignupScreen> {
                     const SizedBox(height: 12),
                   ],
                   FilledButton(
-                    onPressed: _busy ? null : _submit,
+                    onPressed: _busy || _requestingPermission ? null : _submit,
                     child: Text(_busy ? '가입 중…' : '회원가입 완료'),
                   ),
                 ],

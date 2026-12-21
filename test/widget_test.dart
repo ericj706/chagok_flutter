@@ -3,11 +3,14 @@ import 'dart:convert';
 
 import 'package:chagok_app/data/models.dart';
 import 'package:chagok_app/data/parking_api.dart';
-import 'package:chagok_app/main.dart';
+import 'package:chagok_app/data/push_messaging.dart';
+import 'package:chagok_app/main.dart' as app;
+import 'package:chagok_app/state/app_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiFixture {
   final requests = <http.Request>[];
@@ -16,6 +19,12 @@ class ApiFixture {
   bool failVehicleRefresh = false;
   int withdrawalStatus = 204;
   Completer<void>? withdrawalGate;
+  int pushStatus = 204;
+  Completer<void>? pushPutGate;
+  Iterable<http.Request> get pushRequests => requests.where(
+    (request) => request.url.path.startsWith('/api/me/push-installations/'),
+  );
+
   final vehicles = <Json>[
     {
       'vehicleId': 31,
@@ -58,14 +67,22 @@ class ApiFixture {
         if (body['password'] != 'pass123!') {
           return response({'message': '아이디 또는 비밀번호가 올바르지 않습니다.'}, 401);
         }
+        final secondAccount = body['loginId'] == 'second-member';
         return response({
-          'token': 'test-access',
+          'token': secondAccount ? 'second-access' : 'test-access',
           'role': 'ROLE_MEMBER',
-          'id': 7,
+          'id': secondAccount ? 8 : 7,
         });
       }
-      if (expired || request.headers['Authorization'] != 'Bearer test-access') {
+      final authorization = request.headers['Authorization'];
+      final secondAccount = authorization == 'Bearer second-access';
+      if (expired ||
+          (!secondAccount && authorization != 'Bearer test-access')) {
         return response({'message': '로그인이 필요합니다.'}, 401);
+      }
+      if (path.startsWith('/api/me/push-installations/')) {
+        if (request.method == 'PUT') await pushPutGate?.future;
+        return http.Response('', pushStatus);
       }
       if (path == '/delete_member') {
         await withdrawalGate?.future;
@@ -75,10 +92,13 @@ class ApiFixture {
         return http.Response('', 204);
       }
       return switch (path) {
-        '/auth/user' => response({'id': 7, 'role': 'ROLE_MEMBER'}),
+        '/auth/user' => response({
+          'id': secondAccount ? 8 : 7,
+          'role': 'ROLE_MEMBER',
+        }),
         '/get_member' => response({
-          'memberId': 7,
-          'loginId': 'member',
+          'memberId': secondAccount ? 8 : 7,
+          'loginId': secondAccount ? 'second-member' : 'member',
           'name': '김테스트',
           'grade': 'NORMAL',
         }),
@@ -165,16 +185,61 @@ class ApiFixture {
   }
 }
 
+class _WidgetPushMessaging implements PushMessaging {
+  _WidgetPushMessaging({this.initialMessage, this.permissionGranted = false});
+
+  final PushMessage? initialMessage;
+  final bool permissionGranted;
+  final registered = StreamController<String>.broadcast(sync: true);
+  final received = StreamController<PushMessage>.broadcast();
+  final opened = StreamController<PushMessage>.broadcast();
+  int registerCalls = 0;
+  int permissionRequests = 0;
+
+  @override
+  Stream<String> get onRegistered => registered.stream;
+
+  @override
+  Stream<PushMessage> get onMessage => received.stream;
+
+  @override
+  Stream<PushMessage> get onMessageOpenedApp => opened.stream;
+
+  @override
+  Future<PushMessage?> getInitialMessage() async => initialMessage;
+
+  @override
+  Future<bool> requestPermission() async {
+    permissionRequests++;
+    return permissionGranted;
+  }
+
+  @override
+  Future<void> register() async {
+    registerCalls++;
+    registered.add('initial-fid');
+  }
+
+  Future<void> close() async {
+    await registered.close();
+    await received.close();
+    await opened.close();
+  }
+}
+
 Future<void> start(
   WidgetTester tester,
   ApiFixture fixture, {
   double width = 390,
+  PushMessaging? pushMessaging,
 }) async {
   tester.view.physicalSize = Size(width, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(MyApp(api: fixture.api));
+  await tester.pumpWidget(
+    app.MyApp(api: fixture.api, pushMessaging: pushMessaging),
+  );
 }
 
 Future<void> login(WidgetTester tester) async {
@@ -197,6 +262,94 @@ Future<void> openWithdrawal(WidgetTester tester) async {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('Firebase 설정 없이 앱 진입점에서 로그인 화면을 연다', (tester) async {
+    await tester.runAsync(app.main);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('login-id')), findsOneWidget);
+    expect(find.byKey(const ValueKey('login-password')), findsOneWidget);
+  });
+
+  testWidgets('앱 사용 중 알림 제목과 본문을 표시하고 TEST의 열기 버튼은 알림 탭으로 이동한다', (
+    tester,
+  ) async {
+    final push = _WidgetPushMessaging();
+    addTearDown(push.close);
+    await start(tester, ApiFixture(), pushMessaging: push);
+    await login(tester);
+
+    push.received.add(
+      const PushMessage(type: 'TEST', title: '테스트 제목', body: '테스트 본문'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('테스트 제목'), findsOneWidget);
+    expect(find.text('테스트 본문'), findsOneWidget);
+    expect(find.text('차곡에서 전하는 소식'), findsNothing);
+
+    await tester.tap(find.widgetWithText(SnackBarAction, '열기'));
+    await tester.pumpAndSettle();
+    expect(find.text('차곡에서 전하는 소식'), findsOneWidget);
+  });
+
+  testWidgets('로그아웃 후에도 TEST를 표시하고 알 수 없는 개인 메시지는 표시하지 않는다', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final fixture = ApiFixture();
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    addTearDown(push.close);
+    await start(tester, fixture, pushMessaging: push);
+    await login(tester);
+
+    await tester.tap(find.byKey(const ValueKey('nav-4')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('로그아웃'));
+    await tester.tap(find.text('로그아웃'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('login-id')), findsOneWidget);
+    expect(
+      fixture.pushRequests.where((request) => request.method == 'DELETE'),
+      isEmpty,
+    );
+
+    push.received.add(
+      const PushMessage(
+        type: 'TEST',
+        title: '로그아웃 테스트 제목',
+        body: '기기 등록 유지 확인',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('로그아웃 테스트 제목'), findsOneWidget);
+
+    push.received.add(const PushMessage(type: 'PRIVATE', title: '개인 계정 정보'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('개인 계정 정보'), findsNothing);
+  });
+
+  testWidgets('종료 상태에서 누른 TEST는 로그인 뒤 알림 탭을 한 번 열고 중복은 건너뛴다', (tester) async {
+    const message = PushMessage(id: 'cold-start', type: 'TEST');
+    final push = _WidgetPushMessaging(initialMessage: message);
+    addTearDown(push.close);
+    await start(tester, ApiFixture(), pushMessaging: push);
+    expect(find.byKey(const ValueKey('nav-3')), findsNothing);
+
+    await login(tester);
+    expect(find.text('차곡에서 전하는 소식'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-1')));
+    await tester.pumpAndSettle();
+
+    push.opened.add(message);
+    push.opened.add(const PushMessage(type: 'UNKNOWN'));
+    push.opened.add(const PushMessage());
+    await tester.pumpAndSettle();
+    expect(find.text('차곡에서 전하는 소식'), findsNothing);
+
+    push.opened.add(const PushMessage(id: 'resumed', type: 'TEST'));
+    await tester.pumpAndSettle();
+    expect(find.text('차곡에서 전하는 소식'), findsOneWidget);
+  });
+
   testWidgets('로그인 성공 후 JWT 헤더와 실제 회원·차량·주차 현황을 사용한다', (tester) async {
     final fixture = ApiFixture();
     await start(tester, fixture, width: 320);
@@ -314,6 +467,158 @@ void main() {
     expect(find.text('회원가입이 완료되었습니다. 로그인해주세요.'), findsNothing);
     expect(fixture.api.token, isNull);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('가입 알림 동의 버튼은 권한 요청으로 연결되고 로그인 후 기기를 등록한다', (tester) async {
+    final fixture = ApiFixture();
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    addTearDown(push.close);
+    await start(tester, fixture, pushMessaging: push);
+    await tester.ensureVisible(find.widgetWithText(TextButton, '회원가입'));
+    await tester.tap(find.widgetWithText(TextButton, '회원가입'));
+    await tester.pumpAndSettle();
+    for (final entry in {
+      'signup-name': '신규회원',
+      'signup-id': 'newmember',
+      'signup-password': 'pass123!',
+      'signup-confirm': 'pass123!',
+    }.entries) {
+      await tester.enterText(find.byKey(ValueKey(entry.key)), entry.value);
+    }
+    final consent = find.byKey(const ValueKey('signup-message-consent'));
+    await tester.ensureVisible(consent);
+    await tester.tap(consent);
+    await tester.pumpAndSettle();
+    expect(push.permissionRequests, 1);
+    expect(tester.widget<CheckboxListTile>(consent).value, isTrue);
+    expect(fixture.pushRequests, isEmpty);
+
+    await tester.ensureVisible(find.text('회원가입 완료'));
+    await tester.tap(find.text('회원가입 완료'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('login-password')),
+      'pass123!',
+    );
+    await tester.ensureVisible(find.widgetWithText(FilledButton, '로그인'));
+    await tester.tap(find.widgetWithText(FilledButton, '로그인'));
+    await tester.pumpAndSettle();
+    expect(fixture.pushRequests.single.method, 'PUT');
+  });
+
+  test('가입 시 미동의하면 재시작 후 로그인에서도 권한과 기기 등록을 요청하지 않는다', () async {
+    final signupFixture = ApiFixture();
+    final signup = AppController(signupFixture.api);
+    await signup.signup(
+      loginId: 'newmember',
+      password: 'pass123!',
+      name: '신규회원',
+      phone: '',
+      receiveMessages: false,
+    );
+    signup.dispose();
+
+    final fixture = ApiFixture();
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    final controller = AppController(fixture.api, pushMessaging: push);
+    addTearDown(controller.dispose);
+    addTearDown(push.close);
+    await controller.login('newmember', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.loggedIn, isTrue);
+    expect(push.permissionRequests, 0);
+    expect(fixture.pushRequests, isEmpty);
+    expect(
+      controller.pushRegistrationStatus,
+      PushRegistrationStatus.disconnected,
+    );
+  });
+
+  test('연결 끊기는 진행 중 PUT 다음 DELETE를 보내고 다음 로그인 자동 등록을 막는다', () async {
+    final gate = Completer<void>();
+    final fixture = ApiFixture()..pushPutGate = gate;
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    final controller = AppController(fixture.api, pushMessaging: push);
+    addTearDown(controller.dispose);
+    addTearDown(push.close);
+    await controller.login('member', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    final disconnect = controller.disconnectPushInstallation();
+    push.registered.add('late-fid');
+    expect(fixture.pushRequests.map((r) => r.method), ['PUT']);
+    gate.complete();
+    await disconnect;
+    final requests = fixture.pushRequests.toList();
+    expect(requests.map((r) => r.method), ['PUT', 'DELETE']);
+    expect(requests.last.url.queryParameters['confirm'], 'true');
+    expect(requests.last.url.path, requests.first.url.path);
+    expect(
+      controller.pushRegistrationStatus,
+      PushRegistrationStatus.disconnected,
+    );
+    expect(controller.pushInstallationId, isNull);
+
+    await controller.logout();
+    await controller.login('member', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    expect(fixture.pushRequests, hasLength(2));
+    expect(
+      controller.pushRegistrationStatus,
+      PushRegistrationStatus.disconnected,
+    );
+    await controller.retryPushRegistration();
+    await Future<void>.delayed(Duration.zero);
+    expect(fixture.pushRequests.last.method, 'PUT');
+    expect(fixture.pushRequests.last.url.path, requests.first.url.path);
+    expect(
+      controller.pushRegistrationStatus,
+      PushRegistrationStatus.registered,
+    );
+  });
+
+  testWidgets('연결 해제 실패는 재시작 후에도 표시하고 같은 UUID로 다시 해제할 수 있다', (tester) async {
+    final firstFixture = ApiFixture();
+    final firstPush = _WidgetPushMessaging(permissionGranted: true);
+    final firstController = AppController(
+      firstFixture.api,
+      pushMessaging: firstPush,
+    );
+    await firstController.login('member', 'pass123!');
+    await tester.pump();
+    final installationPath = firstFixture.pushRequests.single.url.path;
+    firstFixture.pushStatus = 503;
+    await firstController.disconnectPushInstallation();
+    expect(
+      firstController.pushRegistrationStatus,
+      PushRegistrationStatus.failed,
+    );
+    expect(firstController.pushDisconnectionPending, isTrue);
+    firstController.dispose();
+    await firstPush.close();
+
+    final fixture = ApiFixture();
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    addTearDown(push.close);
+    await start(tester, fixture, pushMessaging: push);
+    await login(tester);
+    expect(fixture.pushRequests, isEmpty);
+    expect(push.permissionRequests, 0);
+    await tester.tap(find.byKey(const ValueKey('nav-3')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('이전 알림 연결 해제 요청이 완료되지 않았습니다.'), findsOneWidget);
+    final disconnect = find.byKey(
+      const ValueKey('disconnect-push-registration'),
+    );
+    await tester.ensureVisible(disconnect);
+    await tester.tap(disconnect);
+    await tester.pumpAndSettle();
+    expect(fixture.pushRequests.single.method, 'DELETE');
+    expect(fixture.pushRequests.single.url.path, installationPath);
+    expect(find.text('공지사항 알림 연결'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('disconnect-push-registration')),
+      findsNothing,
+    );
   });
 
   testWidgets('차량 추가와 수정은 회원 로그인 세션으로 API를 호출한다', (tester) async {
@@ -566,5 +871,168 @@ void main() {
     expect(parking.floors[0].zones[1].emptyCount, 0);
     expect(parking.locate(3)?.seat.statusLabel, '확인 중');
     fixture.api.close();
+  });
+
+  test('로그아웃해도 기기 해제 없이 등록과 UUID를 유지하고 재실행 후 같은 UUID를 사용한다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final fixture = ApiFixture();
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    final controller = AppController(fixture.api, pushMessaging: push);
+    addTearDown(controller.dispose);
+    addTearDown(push.close);
+
+    await controller.login('member', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    final registration = fixture.pushRequests.single;
+    expect(
+      controller.pushRegistrationStatus,
+      PushRegistrationStatus.registered,
+    );
+    expect(controller.pushInstallationId, registration.url.pathSegments.last);
+    expect(registration.method, 'PUT');
+    expect(registration.headers['Authorization'], 'Bearer test-access');
+    expect(jsonDecode(registration.body), {
+      'fid': 'initial-fid',
+      'platform': 'ANDROID',
+    });
+    expect(
+      registration.url.pathSegments.last,
+      matches(
+        RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        ),
+      ),
+    );
+
+    push.registered.add('refreshed-fid');
+    await Future<void>.delayed(Duration.zero);
+    expect(fixture.pushRequests.last.url, registration.url);
+    expect(jsonDecode(fixture.pushRequests.last.body)['fid'], 'refreshed-fid');
+
+    final registrationCount = fixture.pushRequests.length;
+    await controller.logout();
+    expect(fixture.pushRequests, hasLength(registrationCount));
+    expect(
+      fixture.pushRequests.where((request) => request.method == 'DELETE'),
+      isEmpty,
+    );
+    expect(
+      (await SharedPreferences.getInstance()).getString('push.installationId'),
+      registration.url.pathSegments.last,
+    );
+    expect(fixture.api.token, isNull);
+    expect(controller.pushRegistrationStatus, PushRegistrationStatus.idle);
+    expect(controller.pushInstallationId, isNull);
+
+    // Reinitialize the preferences cache from persisted values.
+    final saved = await SharedPreferences.getInstance();
+    SharedPreferences.setMockInitialValues({
+      for (final key in saved.getKeys()) key: saved.get(key)!,
+    });
+    final restartedFixture = ApiFixture();
+    final restartedPush = _WidgetPushMessaging(permissionGranted: true);
+    final restarted = AppController(
+      restartedFixture.api,
+      pushMessaging: restartedPush,
+    );
+    addTearDown(restarted.dispose);
+    addTearDown(restartedPush.close);
+    await restarted.login('second-member', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    expect(restartedFixture.pushRequests.single.url, registration.url);
+  });
+
+  test('알림 권한을 거부해도 로그인하고 기기 등록은 요청하지 않는다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final fixture = ApiFixture();
+    final push = _WidgetPushMessaging();
+    final controller = AppController(fixture.api, pushMessaging: push);
+    addTearDown(controller.dispose);
+    addTearDown(push.close);
+
+    await controller.login('member', 'pass123!');
+    expect(controller.loggedIn, isTrue);
+    expect(fixture.api.token, 'test-access');
+    push.registered.add('unrequested-fid');
+    await Future<void>.delayed(Duration.zero);
+    expect(push.registerCalls, 0);
+    expect(fixture.pushRequests, isEmpty);
+    expect(
+      controller.pushRegistrationStatus,
+      PushRegistrationStatus.permissionDenied,
+    );
+  });
+
+  test('등록 실패를 표시하고 다시 등록하면 같은 UUID로 복구한다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final fixture = ApiFixture()..pushStatus = 503;
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    final controller = AppController(fixture.api, pushMessaging: push);
+    addTearDown(controller.dispose);
+    addTearDown(push.close);
+
+    await controller.login('member', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    final firstUrl = fixture.pushRequests.single.url;
+    expect(controller.loggedIn, isTrue);
+    expect(controller.pushRegistrationStatus, PushRegistrationStatus.failed);
+    expect(controller.pushRegistrationError, isNotEmpty);
+
+    fixture.pushStatus = 204;
+    await controller.retryPushRegistration();
+    await Future<void>.delayed(Duration.zero);
+    expect(fixture.pushRequests, hasLength(2));
+    expect(fixture.pushRequests.last.url, firstUrl);
+    expect(
+      controller.pushRegistrationStatus,
+      PushRegistrationStatus.registered,
+    );
+    expect(controller.pushRegistrationError, isNull);
+  });
+
+  test('기기 등록에서 401을 받아도 기존 회원 세션을 유지한다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final fixture = ApiFixture()..pushStatus = 401;
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    final controller = AppController(fixture.api, pushMessaging: push);
+    addTearDown(controller.dispose);
+    addTearDown(push.close);
+
+    await controller.login('member', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    expect(fixture.pushRequests.single.method, 'PUT');
+    expect(controller.loggedIn, isTrue);
+    expect(fixture.api.token, 'test-access');
+  });
+
+  test('계정 전환 시 기기를 삭제하지 않고 이전 PUT이 끝난 뒤 같은 UUID에 새 회원을 등록한다', () async {
+    SharedPreferences.setMockInitialValues({});
+    final gate = Completer<void>();
+    final fixture = ApiFixture()..pushPutGate = gate;
+    final push = _WidgetPushMessaging(permissionGranted: true);
+    final controller = AppController(fixture.api, pushMessaging: push);
+    addTearDown(controller.dispose);
+    addTearDown(push.close);
+
+    await controller.login('member', 'pass123!');
+    await Future<void>.delayed(Duration.zero);
+    final logout = controller.logout();
+    push.registered.add('stale-fid');
+    final secondLogin = controller.login('second-member', 'pass123!');
+    expect(fixture.pushRequests.single.method, 'PUT');
+    expect(fixture.api.token, isNull);
+
+    gate.complete();
+    await logout;
+    await secondLogin;
+    await Future<void>.delayed(Duration.zero);
+    final requests = fixture.pushRequests.toList();
+    expect(requests.map((r) => r.method), ['PUT', 'PUT']);
+    expect(requests.map((r) => r.headers['Authorization']), [
+      'Bearer test-access',
+      'Bearer second-access',
+    ]);
+    expect(requests.map((r) => r.url).toSet(), hasLength(1));
+    expect(jsonDecode(requests.last.body)['fid'], 'initial-fid');
   });
 }
