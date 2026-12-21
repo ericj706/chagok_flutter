@@ -5,6 +5,7 @@ import '../data/parking_api.dart';
 import '../state/app_controller.dart';
 import 'design.dart';
 import 'dialogs.dart';
+import 'event_screens.dart';
 import 'parking_screens.dart';
 import 'vehicle_screens.dart';
 
@@ -303,7 +304,11 @@ class _AppShellState extends State<AppShell> {
               onFind: _findCar,
               onShowMap: _showCarOnMap,
             ),
-            MovementScreen(onBack: () => setState(() => _tab = 1)),
+            EventNotificationsScreen(
+              api: controller.api,
+              active: _tab == 3,
+              onBack: () => setState(() => _tab = 1),
+            ),
             _MyScreen(
               member: member,
               plate: plate,

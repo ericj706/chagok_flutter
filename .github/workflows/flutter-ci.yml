@@ -1,0 +1,53 @@
+name: Flutter CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Flutter check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: 잠금 파일 기준 의존성 설치
+        run: flutter pub get --enforce-lockfile
+
+      - name: Dart 정적 분석
+        run: flutter analyze
+
+      - name: 기존 앱 테스트 실행
+        run: flutter test --reporter expanded
+
+      - name: Chrome 시연용 웹 빌드
+        run: flutter build web --release
+
+  integration:
+    name: Integration check
+    needs: check
+    uses: ericj706/chagok_deploy/.github/workflows/integration-latest.yml@main
+    with:
+      source_component: flutter
+      source_repository: ${{ github.repository }}
+      source_ref: ${{ github.sha }}
+    permissions:
+      contents: read

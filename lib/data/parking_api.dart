@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'event_models.dart';
+import 'event_stream.dart';
 import 'models.dart';
 
 class ApiException implements Exception {
@@ -14,17 +16,66 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-class ParkingApi {
-  ParkingApi({http.Client? client, String? baseUrl, List<int>? branchIds})
-    : _client = client ?? http.Client(),
-      baseUrl = (baseUrl ?? ApiConfig.baseUrl).replaceFirst(RegExp(r'/+$'), ''),
-      branchIds = branchIds ?? ApiConfig.branchIds;
+class ParkingApi implements EventApi {
+  ParkingApi({
+    http.Client? client,
+    String? baseUrl,
+    List<int>? branchIds,
+    this.eventStreamClientFactory,
+  }) : _client = client ?? http.Client(),
+       baseUrl = (baseUrl ?? ApiConfig.baseUrl).replaceFirst(
+         RegExp(r'/+$'),
+         '',
+       ),
+       branchIds = branchIds ?? ApiConfig.branchIds;
 
   final http.Client _client;
+  final http.Client Function()? eventStreamClientFactory;
   final String baseUrl;
   final List<int> branchIds;
   String? token;
   void Function()? onUnauthorized;
+
+  @override
+  Future<CouponEvent> getCouponEvent() async =>
+      CouponEvent.fromJson(await _request('GET', '/api/event') as Json);
+
+  @override
+  Future<EventQueueSnapshot> getEventStatus() async =>
+      EventQueueSnapshot.fromJson(
+        await _request('GET', '/api/event/status') as Json,
+      );
+
+  @override
+  Future<EventQueueSnapshot> joinEventQueue() async =>
+      EventQueueSnapshot.fromJson(
+        await _request('POST', '/api/event/queue') as Json,
+      );
+
+  @override
+  Future<EventQueueSnapshot> cancelEventQueue() async =>
+      EventQueueSnapshot.fromJson(
+        await _request('DELETE', '/api/event/queue') as Json,
+      );
+
+  @override
+  Stream<EventQueueSnapshot> watchEventStatus() {
+    final requestToken = token;
+    if (requestToken == null) {
+      return Stream.error(const ApiException('로그인이 필요합니다.', status: 401));
+    }
+    return openEventStream(
+      uri: Uri.parse('$baseUrl/api/event/stream'),
+      token: requestToken,
+      clientFactory: eventStreamClientFactory,
+      onUnauthorized: () {
+        if (token == requestToken) {
+          token = null;
+          onUnauthorized?.call();
+        }
+      },
+    );
+  }
 
   Future<dynamic> _request(
     String method,
