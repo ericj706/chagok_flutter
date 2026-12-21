@@ -286,11 +286,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('테스트 제목'), findsOneWidget);
     expect(find.text('테스트 본문'), findsOneWidget);
-    expect(find.text('주차 알림은 준비 중입니다.'), findsNothing);
+    expect(find.text('차곡에서 전하는 소식'), findsNothing);
 
     await tester.tap(find.widgetWithText(SnackBarAction, '열기'));
     await tester.pumpAndSettle();
-    expect(find.text('주차 알림은 준비 중입니다.'), findsOneWidget);
+    expect(find.text('차곡에서 전하는 소식'), findsOneWidget);
   });
 
   testWidgets('로그아웃 후에도 TEST를 표시하고 알 수 없는 개인 메시지는 표시하지 않는다', (tester) async {
@@ -335,7 +335,7 @@ void main() {
     expect(find.byKey(const ValueKey('nav-3')), findsNothing);
 
     await login(tester);
-    expect(find.text('주차 알림은 준비 중입니다.'), findsOneWidget);
+    expect(find.text('차곡에서 전하는 소식'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('nav-1')));
     await tester.pumpAndSettle();
 
@@ -343,11 +343,11 @@ void main() {
     push.opened.add(const PushMessage(type: 'UNKNOWN'));
     push.opened.add(const PushMessage());
     await tester.pumpAndSettle();
-    expect(find.text('주차 알림은 준비 중입니다.'), findsNothing);
+    expect(find.text('차곡에서 전하는 소식'), findsNothing);
 
     push.opened.add(const PushMessage(id: 'resumed', type: 'TEST'));
     await tester.pumpAndSettle();
-    expect(find.text('주차 알림은 준비 중입니다.'), findsOneWidget);
+    expect(find.text('차곡에서 전하는 소식'), findsOneWidget);
   });
 
   testWidgets('로그인 성공 후 JWT 헤더와 실제 회원·차량·주차 현황을 사용한다', (tester) async {

@@ -8,6 +8,7 @@ import '../data/push_messaging.dart';
 import '../state/app_controller.dart';
 import 'design.dart';
 import 'dialogs.dart';
+import 'event_screens.dart';
 import 'parking_screens.dart';
 import 'push_registration_panel.dart';
 import 'vehicle_screens.dart';
@@ -363,7 +364,9 @@ class _AppShellState extends State<AppShell> {
               onFind: _findCar,
               onShowMap: _showCarOnMap,
             ),
-            MovementScreen(
+            EventNotificationsScreen(
+              api: controller.api,
+              active: _tab == _notificationsTab,
               onBack: () => setState(() => _tab = 1),
               pushStatus: PushRegistrationPanel(controller: controller),
             ),

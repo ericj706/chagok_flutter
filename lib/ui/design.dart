@@ -11,6 +11,7 @@ abstract final class ChagokColors {
   static const green = Color(0xFF508B68);
   static const greenLight = Color(0xFFE8F0E7);
   static const red = Color(0xFFC65342);
+  static const redLight = Color(0xFFFCE9E4);
 }
 
 ThemeData chagokTheme() {

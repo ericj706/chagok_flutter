@@ -1,3 +1,6 @@
 {
-  "dart.flutterSdkPath": "C:/Download/mainproject2_chagok/chagok_app/flutter"
+  "dart.flutterSdkPath": "C:/Download/mainproject2_chagok/chagok_app/flutter",
+  "git.ignoredRepositories": [
+    "flutter"
+  ]
 }
