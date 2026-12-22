@@ -82,6 +82,7 @@ class ParkingApi implements EventApi {
     String path, {
     Json? body,
     Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 15),
     bool authenticated = true,
     String? sessionJwt,
     int? expectedStatus,
@@ -106,7 +107,7 @@ class ParkingApi implements EventApi {
       final response = await (() async {
         final streamed = await _client.send(request);
         return http.Response.fromStream(streamed);
-      })().timeout(const Duration(seconds: 15));
+      })().timeout(timeout);
       dynamic decoded;
       try {
         decoded = response.bodyBytes.isEmpty
@@ -143,6 +144,32 @@ class ParkingApi implements EventApi {
     } on http.ClientException {
       throw const ApiException('서버에 연결할 수 없습니다. 네트워크 연결을 확인해주세요.');
     }
+  }
+
+  /// [history]는 같은 화면에서 주고받은 최근 대화입니다. 후속 질문의 맥락으로만 쓰입니다.
+  Future<String> askParking(
+    String message, {
+    List<({String question, String answer})> history = const [],
+  }) async {
+    final result = await _request(
+      'POST',
+      '/chatbot/user',
+      body: {
+        'message': message,
+        if (history.isNotEmpty)
+          'history': [
+            for (final turn in history) ...[
+              {'role': 'user', 'content': turn.question},
+              {'role': 'assistant', 'content': turn.answer},
+            ],
+          ],
+      },
+      timeout: const Duration(seconds: 125),
+    );
+    if (result is! Json || result['answer'] is! String) {
+      throw const ApiException('챗봇 답변을 확인할 수 없습니다.');
+    }
+    return result['answer'] as String;
   }
 
   Future<LoginSession> login(String loginId, String password) async =>

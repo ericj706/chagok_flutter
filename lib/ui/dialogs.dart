@@ -79,32 +79,6 @@ class _SettlementDialogState extends State<SettlementDialog> {
   );
 }
 
-class NearestSeatDialog extends StatelessWidget {
-  const NearestSeatDialog({super.key});
-
-  @override
-  Widget build(BuildContext context) => ChagokDialog(
-    title: '빈자리 안내',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const DetailRow('추천 주차면', 'B2-C04'),
-        const DetailRow('현재 빈자리', '29면'),
-        const SizedBox(height: 12),
-        const Text(
-          '엘리베이터 C구역을 따라 이동하세요.',
-          style: TextStyle(fontSize: 11, color: ChagokColors.muted),
-        ),
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('지도에서 보기'),
-        ),
-      ],
-    ),
-  );
-}
-
 class RegistrationDocumentDialog extends StatefulWidget {
   const RegistrationDocumentDialog({super.key});
 

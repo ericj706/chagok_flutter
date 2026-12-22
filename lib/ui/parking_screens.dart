@@ -20,6 +20,7 @@ class MapScreen extends StatelessWidget {
     required this.onBranchChanged,
     required this.onFloorChanged,
     required this.onSeatChanged,
+    required this.onChat,
     required this.onMembership,
   });
   final List<BranchInfo> branches;
@@ -33,6 +34,7 @@ class MapScreen extends StatelessWidget {
   final ValueChanged<int> onBranchChanged;
   final ValueChanged<int> onFloorChanged;
   final ValueChanged<int> onSeatChanged;
+  final VoidCallback onChat;
   final VoidCallback onMembership;
 
   @override
@@ -78,6 +80,11 @@ class MapScreen extends StatelessWidget {
                 icon: const Icon(Icons.refresh, size: 20),
               ),
             ],
+          ),
+          FilledButton.icon(
+            onPressed: onChat,
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+            label: const Text('차곡 주차 도우미'),
           ),
           if (loading)
             const Padding(
