@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
+import 'chat_models.dart';
 import 'event_models.dart';
 import 'event_stream.dart';
 import 'models.dart';
@@ -146,30 +147,75 @@ class ParkingApi implements EventApi {
     }
   }
 
-  /// [history]는 같은 화면에서 주고받은 최근 대화입니다. 후속 질문의 맥락으로만 쓰입니다.
-  Future<String> askParking(
+  // ---------- 회원 챗봇 (대화방별 저장) ----------
+
+  /// [roomId]가 없으면 새 채팅(새 대화방)으로 시작합니다. 이전 대화는 서버에 대화방별로 저장되어
+  /// 후속 질문의 맥락으로 쓰이며, 서버는 내 차량·지금 요금도 함께 챗봇에 전달합니다.
+  Future<({String answer, String roomId})> askParking(
     String message, {
-    List<({String question, String answer})> history = const [],
+    String? roomId,
   }) async {
     final result = await _request(
       'POST',
       '/chatbot/user',
-      body: {
-        'message': message,
-        if (history.isNotEmpty)
-          'history': [
-            for (final turn in history) ...[
-              {'role': 'user', 'content': turn.question},
-              {'role': 'assistant', 'content': turn.answer},
-            ],
-          ],
-      },
+      body: {'message': message, 'roomId': ?roomId},
       timeout: const Duration(seconds: 125),
     );
-    if (result is! Json || result['answer'] is! String) {
+    if (result is! Json ||
+        result['answer'] is! String ||
+        result['roomId'] is! String) {
       throw const ApiException('챗봇 답변을 확인할 수 없습니다.');
     }
-    return result['answer'] as String;
+    return (
+      answer: result['answer'] as String,
+      roomId: result['roomId'] as String,
+    );
+  }
+
+  /// 보관함: 내 대화방 목록 (최근 순)
+  Future<List<ChatRoom>> getChatRooms() async {
+    final result = await _request('GET', '/chatbot/user/rooms');
+    if (result is! Json || result['rooms'] is! List) {
+      throw const ApiException('대화 보관함을 확인할 수 없습니다.');
+    }
+    return [
+      for (final item in result['rooms'] as List)
+        if (item is Json && item['roomId'] is String) ChatRoom.fromJson(item),
+    ];
+  }
+
+  /// 대화방 하나의 대화 기록 (오래된 순)
+  Future<List<ChatMessage>> getChatRoom(String roomId) async {
+    final result = await _request(
+      'GET',
+      '/chatbot/user/rooms/${Uri.encodeComponent(roomId)}',
+    );
+    if (result is! Json || result['messages'] is! List) {
+      throw const ApiException('대화 기록을 확인할 수 없습니다.');
+    }
+    return [
+      for (final item in result['messages'] as List)
+        if (item is Json && item['content'] is String) ChatMessage.fromJson(item),
+    ];
+  }
+
+  /// 대화방 전체 삭제
+  Future<void> deleteChatRoom(String roomId) async {
+    await _request(
+      'DELETE',
+      '/chatbot/user/rooms/${Uri.encodeComponent(roomId)}',
+      expectedStatus: 204,
+    );
+  }
+
+  /// 특정 질문과 그 답변만 삭제
+  Future<void> deleteChatMessage(String roomId, String messageId) async {
+    await _request(
+      'DELETE',
+      '/chatbot/user/rooms/${Uri.encodeComponent(roomId)}'
+          '/messages/${Uri.encodeComponent(messageId)}',
+      expectedStatus: 204,
+    );
   }
 
   Future<LoginSession> login(String loginId, String password) async =>
