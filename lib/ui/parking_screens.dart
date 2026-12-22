@@ -84,7 +84,7 @@ class MapScreen extends StatelessWidget {
           FilledButton.icon(
             onPressed: onChat,
             icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
-            label: const Text('차곡 주차 도우미'),
+            label: const Text('챗봇'),
           ),
           if (loading)
             const Padding(

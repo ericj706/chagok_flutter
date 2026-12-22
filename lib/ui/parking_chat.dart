@@ -59,7 +59,7 @@ class _ParkingChatState extends State<ParkingChat> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('차곡 주차 도우미', style: TextStyle(fontSize: 18)),
+      title: const Text('챗봇', style: TextStyle(fontSize: 18)),
     ),
     body: SafeArea(
       child: Column(
