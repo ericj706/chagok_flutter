@@ -82,6 +82,7 @@ class ParkingApi implements EventApi {
     String path, {
     Json? body,
     Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 15),
     bool authenticated = true,
     String? sessionJwt,
     int? expectedStatus,
@@ -106,7 +107,7 @@ class ParkingApi implements EventApi {
       final response = await (() async {
         final streamed = await _client.send(request);
         return http.Response.fromStream(streamed);
-      })().timeout(const Duration(seconds: 15));
+      })().timeout(timeout);
       dynamic decoded;
       try {
         decoded = response.bodyBytes.isEmpty
@@ -143,6 +144,32 @@ class ParkingApi implements EventApi {
     } on http.ClientException {
       throw const ApiException('서버에 연결할 수 없습니다. 네트워크 연결을 확인해주세요.');
     }
+  }
+
+  /// [history]는 같은 화면에서 주고받은 최근 대화입니다. 후속 질문의 맥락으로만 쓰입니다.
+  Future<String> askParking(
+    String message, {
+    List<({String question, String answer})> history = const [],
+  }) async {
+    final result = await _request(
+      'POST',
+      '/chatbot/user',
+      body: {
+        'message': message,
+        if (history.isNotEmpty)
+          'history': [
+            for (final turn in history) ...[
+              {'role': 'user', 'content': turn.question},
+              {'role': 'assistant', 'content': turn.answer},
+            ],
+          ],
+      },
+      timeout: const Duration(seconds: 125),
+    );
+    if (result is! Json || result['answer'] is! String) {
+      throw const ApiException('챗봇 답변을 확인할 수 없습니다.');
+    }
+    return result['answer'] as String;
   }
 
   Future<LoginSession> login(String loginId, String password) async =>
@@ -302,6 +329,51 @@ class ParkingApi implements EventApi {
       (result[1] as Json)['remainingSeats'] as int,
     );
   }
+
+  // ---------- 주차 정산 (앱 사전 결제) ----------
+
+  // 내 차량들의 주차 중 기록 + 지금 요금
+  Future<List<ParkingFee>> getMyParking() async =>
+      (await _request('GET', '/get_myParking') as List)
+          .map((json) => ParkingFee.fromJson(json as Json))
+          .toList();
+
+  // 결제 준비: 서버가 금액을 계산하고 주문번호 발급
+  Future<PaymentReady> readyPayment(int recordId) async => PaymentReady.fromJson(
+    await _request('POST', '/post_paymentReady', body: {'recordId': recordId}) as Json,
+  );
+
+  // 결제 승인: 결제창 성공 값으로 서버가 토스에 최종 승인
+  Future<PaymentRecord> confirmPayment({
+    required String paymentKey,
+    required String orderId,
+    required int amount,
+  }) async => PaymentRecord.fromJson(
+    await _request(
+      'POST',
+      '/post_paymentConfirm',
+      body: {'paymentKey': paymentKey, 'orderId': orderId, 'amount': amount},
+    ) as Json,
+  );
+
+  // 결제창 실패·취소 기록
+  Future<void> failPayment({
+    required String orderId,
+    required String code,
+    required String message,
+  }) async {
+    await _request(
+      'POST',
+      '/post_paymentFail',
+      body: {'orderId': orderId, 'code': code, 'message': message},
+    );
+  }
+
+  // 내 결제 내역
+  Future<List<PaymentRecord>> getMyPayments() async =>
+      (await _request('GET', '/get_myPayments') as List)
+          .map((json) => PaymentRecord.fromJson(json as Json))
+          .toList();
 
   void close() => _client.close();
 }

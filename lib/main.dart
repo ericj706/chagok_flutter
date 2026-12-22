@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+// 토스 결제위젯 SDK는 flutter/material의 MaterialLocalizations를 찾아서 그 기본값도 함께 등록
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as flutter_material show DefaultMaterialLocalizations;
 import 'package:material_ui/material_ui.dart';
 
 import 'data/parking_api.dart';
@@ -158,6 +161,7 @@ class _MyAppState extends State<MyApp> {
     title: '차곡 · 주차의 순간을 편하게',
     debugShowCheckedModeBanner: false,
     theme: chagokTheme(),
+    localizationsDelegates: const [flutter_material.DefaultMaterialLocalizations.delegate],
     builder: (context, child) => ColoredBox(
       color: const Color(0xFFEFECE5),
       child: Align(

@@ -9,6 +9,7 @@ import '../state/app_controller.dart';
 import 'design.dart';
 import 'dialogs.dart';
 import 'event_screens.dart';
+import 'parking_chat.dart';
 import 'parking_screens.dart';
 import 'push_registration_panel.dart';
 import 'vehicle_screens.dart';
@@ -333,6 +334,7 @@ class _AppShellState extends State<AppShell> {
               plate: plate,
               parking: _parking,
               onBack: () => setState(() => _tab = 1),
+              api: controller.api,
             ),
             MapScreen(
               branches: _branches,
@@ -349,6 +351,11 @@ class _AppShellState extends State<AppShell> {
                 _seatId = null;
               }),
               onSeatChanged: (id) => setState(() => _seatId = id),
+              onChat: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ParkingChat(api: controller.api),
+                ),
+              ),
               onMembership: () => setState(() => _tab = 0),
             ),
             _FindCarScreen(

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
+import '../data/parking_api.dart';
 import 'design.dart';
 import 'parking_map.dart';
+import 'payment_screens.dart';
 
 class MapScreen extends StatelessWidget {
   const MapScreen({
@@ -18,6 +20,7 @@ class MapScreen extends StatelessWidget {
     required this.onBranchChanged,
     required this.onFloorChanged,
     required this.onSeatChanged,
+    required this.onChat,
     required this.onMembership,
   });
   final List<BranchInfo> branches;
@@ -31,6 +34,7 @@ class MapScreen extends StatelessWidget {
   final ValueChanged<int> onBranchChanged;
   final ValueChanged<int> onFloorChanged;
   final ValueChanged<int> onSeatChanged;
+  final VoidCallback onChat;
   final VoidCallback onMembership;
 
   @override
@@ -76,6 +80,11 @@ class MapScreen extends StatelessWidget {
                 icon: const Icon(Icons.refresh, size: 20),
               ),
             ],
+          ),
+          FilledButton.icon(
+            onPressed: onChat,
+            icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+            label: const Text('차곡 주차 도우미'),
           ),
           if (loading)
             const Padding(
@@ -205,11 +214,13 @@ class MembershipScreen extends StatelessWidget {
     required this.plate,
     required this.parking,
     required this.onBack,
+    required this.api,
   });
   final MemberProfile member;
   final String plate;
   final BranchParking? parking;
   final VoidCallback onBack;
+  final ParkingApi api; // 주차 정산 카드용
 
   @override
   Widget build(BuildContext context) => Column(
@@ -219,6 +230,8 @@ class MembershipScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
+            ParkingPayCard(api: api),
+            const SizedBox(height: 20),
             VipCard(member: member, plate: plate),
             const SizedBox(height: 24),
             const Text('현재 지점의 주차면 유형', style: TextStyle(fontSize: 14)),

@@ -36,6 +36,7 @@ dependencies:
   firebase_messaging: ^17.2.0
   shared_preferences: ^2.5.6
   uuid: ^4.6.0
+  tosspayments_widget_sdk_flutter: ^2.3.3 # 토스 결제위젯 (안드로이드·iOS)
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
