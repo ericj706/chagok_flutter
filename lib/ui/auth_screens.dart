@@ -147,6 +147,16 @@ class _LoginScreenState extends State<LoginScreen> {
                           onPressed: _busy ? null : _login,
                           child: Text(_busy ? '로그인 중…' : '로그인'),
                         ),
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() {
+                                    _loginId.text = 'user01';
+                                    _password.text = '1234';
+                                  }),
+                          child: const Text('테스트 계정 입력 (user01)'),
+                        ),
                       ],
                     ),
                   ),
