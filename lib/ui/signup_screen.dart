@@ -127,22 +127,35 @@ class _SignupScreenState extends State<SignupScreen> {
         ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
-            child: Form(
-              key: _form,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '차곡과 함께\n편안한 주차를 시작하세요.',
-                    style: TextStyle(fontSize: 23, height: 1.5),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    '차량은 로그인 후 MY에서 여러 대 등록할 수 있어요.',
-                    style: TextStyle(fontSize: 11, color: ChagokColors.muted),
-                  ),
-                  const SizedBox(height: 28),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Material(
+              color: ChagokColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: ChagokColors.line),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '차곡과 함께\n편안한 주차를 시작하세요.',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '차량은 로그인 후 MY에서 여러 대 등록할 수 있어요.',
+                      style: TextStyle(fontSize: 12, color: ChagokColors.muted),
+                    ),
+                    const SizedBox(height: 24),
                   _field('이름', _name, 'signup-name', maxLength: 30),
                   _field('아이디', _id, 'signup-id', maxLength: 50),
                   _field(
@@ -207,15 +220,17 @@ class _SignupScreenState extends State<SignupScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  FilledButton(
-                    onPressed: _busy || _requestingPermission ? null : _submit,
-                    child: Text(_busy ? '가입 중…' : '회원가입 완료'),
-                  ),
-                ],
+                    FilledButton(
+                      onPressed: _busy || _requestingPermission ? null : _submit,
+                      child: Text(_busy ? '가입 중…' : '회원가입 완료'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
+      ),
       ],
     ),
   );

@@ -407,7 +407,7 @@ class _BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: const BoxDecoration(
-      color: ChagokColors.paper,
+      color: ChagokColors.surface,
       border: Border(top: BorderSide(color: ChagokColors.line)),
     ),
     child: SafeArea(
@@ -439,19 +439,19 @@ class _BottomNav extends StatelessWidget {
                             item.$1,
                             size: 22,
                             color: index == selected
-                                ? ChagokColors.ink
+                                ? ChagokColors.accent
                                 : ChagokColors.muted,
                           ),
                           const SizedBox(height: 5),
                           Text(
                             item.$2,
                             style: TextStyle(
-                              fontSize: 9,
+                              fontSize: 10,
                               fontWeight: index == selected
-                                  ? FontWeight.w600
+                                  ? FontWeight.w700
                                   : FontWeight.w400,
                               color: index == selected
-                                  ? ChagokColors.ink
+                                  ? ChagokColors.accent
                                   : ChagokColors.muted,
                             ),
                           ),
@@ -496,19 +496,38 @@ class _FindCarScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(24),
+    padding: const EdgeInsets.all(20),
     children: [
-      const Text('내 차 찾기', style: TextStyle(fontSize: 23)),
-      const SizedBox(height: 12),
+      const Text(
+        '내 차 찾기',
+        style: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: ChagokColors.ink,
+        ),
+      ),
+      const SizedBox(height: 6),
       const Text(
         '등록한 차량의 주차 위치를 확인하세요.',
         style: TextStyle(fontSize: 12, color: ChagokColors.muted),
       ),
-      const SizedBox(height: 28),
+      const SizedBox(height: 20),
       if (vehicles.isEmpty) ...[
-        const Text('등록된 차량이 없습니다.'),
-        const SizedBox(height: 18),
-        FilledButton(onPressed: onManageVehicles, child: const Text('차량 등록하기')),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: ChagokColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: ChagokColors.line),
+          ),
+          child: Column(
+            children: [
+              const Text('등록된 차량이 없습니다.'),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onManageVehicles, child: const Text('차량 등록하기')),
+            ],
+          ),
+        ),
       ] else ...[
         DropdownButtonFormField<int>(
           initialValue: selectedVehicleId,
@@ -523,22 +542,30 @@ class _FindCarScreen extends StatelessWidget {
                   if (id != null) onSelect(id);
                 },
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: ChagokColors.surface,
             border: Border.all(color: ChagokColors.line),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             children: [
-              const Icon(
-                Icons.directions_car_outlined,
-                size: 58,
-                color: ChagokColors.gold,
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: ChagokColors.accentSoft,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Icon(
+                  Icons.directions_car_outlined,
+                  size: 38,
+                  color: ChagokColors.accent,
+                ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               Text(
                 location?.label ??
                     (checked
@@ -600,26 +627,69 @@ class _MyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(24),
+    padding: const EdgeInsets.all(20),
     children: [
-      const Text('MY', style: TextStyle(fontSize: 23)),
-      const SizedBox(height: 23),
-      Text('${member.name}님, 반가워요.', style: const TextStyle(fontSize: 19)),
-      const SizedBox(height: 18),
-      VipCard(member: member, plate: plate),
-      const SizedBox(height: 24),
-      DetailRow('선택한 차량', plate),
-      DetailRow('차량 정보', vehicleType),
-      DetailRow('등록 차량', '$vehicleCount대'),
-      const SizedBox(height: 16),
-      _MenuRow(
-        Icons.receipt_long_outlined,
-        '영수증 주차 정산',
-        () => showNotice(context, '주차 정산은 준비 중입니다.'),
+      const Text(
+        'MY',
+        style: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: ChagokColors.ink,
+        ),
       ),
-      _MenuRow(Icons.workspace_premium_outlined, '등급 전용 구역', onMembership),
-      _MenuRow(Icons.directions_car_outlined, '차량 등록 · 변경', onRegister),
-      const SizedBox(height: 24),
+      const SizedBox(height: 14),
+      Text(
+        '${member.name}님, 반가워요.',
+        style: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+          color: ChagokColors.ink,
+        ),
+      ),
+      const SizedBox(height: 14),
+      VipCard(member: member, plate: plate),
+      const SizedBox(height: 16),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        decoration: BoxDecoration(
+          color: ChagokColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: ChagokColors.line),
+        ),
+        child: Column(
+          children: [
+            DetailRow('선택한 차량', plate),
+            DetailRow('차량 정보', vehicleType),
+            DetailRow('등록 차량', '$vehicleCount대'),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+      Material(
+        color: ChagokColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: ChagokColors.line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+          child: Column(
+            children: [
+              _MenuRow(
+                Icons.receipt_long_outlined,
+                '영수증 주차 정산',
+                () => showNotice(context, '주차 정산은 준비 중입니다.'),
+              ),
+              const Divider(height: 1, color: ChagokColors.lineSoft),
+              _MenuRow(Icons.workspace_premium_outlined, '등급 전용 구역', onMembership),
+              const Divider(height: 1, color: ChagokColors.lineSoft),
+              _MenuRow(Icons.directions_car_outlined, '차량 등록 · 변경', onRegister),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 20),
       OutlinedButton(
         onPressed: withdrawing ? null : onLogout,
         child: const Text('로그아웃'),

@@ -41,10 +41,11 @@ class PushRegistrationPanel extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: ChagokColors.soft,
-        borderRadius: BorderRadius.circular(10),
+        color: ChagokColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: ChagokColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -288,9 +288,12 @@ class _ParkingChatState extends State<ParkingChat> {
                             ),
                             decoration: BoxDecoration(
                               color: m.mine
-                                  ? ChagokColors.ink
-                                  : ChagokColors.soft,
-                              borderRadius: BorderRadius.circular(16),
+                                  ? ChagokColors.accent
+                                  : ChagokColors.surface,
+                              border: m.mine
+                                  ? null
+                                  : Border.all(color: ChagokColors.line),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                             child: Text(
                               m.text,

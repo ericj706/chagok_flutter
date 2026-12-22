@@ -163,7 +163,7 @@ class _MyAppState extends State<MyApp> {
     theme: chagokTheme(),
     localizationsDelegates: const [flutter_material.DefaultMaterialLocalizations.delegate],
     builder: (context, child) => ColoredBox(
-      color: const Color(0xFFEFECE5),
+      color: ChagokColors.bgSub,
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(

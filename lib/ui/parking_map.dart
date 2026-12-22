@@ -18,52 +18,82 @@ class ParkingMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: ChagokColors.surface,
       borderRadius: BorderRadius.circular(12),
       border: Border.all(color: ChagokColors.line),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('구역별 주차면 보기', style: TextStyle(fontSize: 12)),
-        const SizedBox(height: 14),
-        if (zones.isEmpty) const Text('등록된 구역이 없습니다.'),
-        for (final zone in zones) ...[
-          Text(
-            '${zone.zone.name}구역${zone.available ? '' : ' · 운영 중지'}',
-            style: const TextStyle(fontSize: 11, color: ChagokColors.muted),
+        const Text(
+          '구역별 주차면 보기',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: ChagokColors.ink,
           ),
-          const SizedBox(height: 8),
-          if (zone.seats.isEmpty)
-            const Text(
-              '등록된 주차면이 없습니다.',
-              style: TextStyle(fontSize: 11, color: ChagokColors.muted),
+        ),
+        const SizedBox(height: 12),
+        if (zones.isEmpty)
+          const Text(
+            '등록된 구역이 없습니다.',
+            style: TextStyle(fontSize: 12, color: ChagokColors.muted),
+          ),
+        for (final zone in zones) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: ChagokColors.surfaceWarm,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: ChagokColors.lineSoft),
             ),
-          LayoutBuilder(
-            builder: (context, constraints) => Wrap(
-              spacing: 6,
-              runSpacing: 6,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final seat in zone.seats)
-                  SizedBox(
-                    width: (constraints.maxWidth - 18) / 4,
-                    child: _seat(seat, zone.available),
+                Text(
+                  '${zone.zone.name}구역${zone.available ? '' : ' · 운영 중지'}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: ChagokColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (zone.seats.isEmpty)
+                  const Text(
+                    '등록된 주차면이 없습니다.',
+                    style: TextStyle(fontSize: 11, color: ChagokColors.muted),
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) => Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final seat in zone.seats)
+                          SizedBox(
+                            width: (constraints.maxWidth - 18) / 4,
+                            child: _seat(seat, zone.available),
+                          ),
+                      ],
+                    ),
                   ),
               ],
             ),
           ),
-          const SizedBox(height: 18),
         ],
         const Wrap(
           spacing: 12,
           runSpacing: 8,
           children: [
-            _Legend(ChagokColors.green, '빈자리'),
-            _Legend(Color(0xFFE7E4DC), '주차 중'),
-            _Legend(ChagokColors.goldLight, '확인 중'),
-            _Legend(ChagokColors.soft, '운영 중지'),
+            _Legend(ChagokColors.green, '빈자리 (주차 가능)'),
+            _Legend(ChagokColors.occupied, '주차 중'),
+            _Legend(Color(0xFFF1F3F6), '확인 중', borderColor: ChagokColors.muted2),
+            _Legend(ChagokColors.inactive, '운영 중지'),
           ],
         ),
       ],
@@ -71,14 +101,38 @@ class ParkingMap extends StatelessWidget {
   );
 
   Widget _seat(SeatInfo seat, bool operating) {
+    final active = operating && seat.active;
     final status = operating ? seat.statusLabel : '운영 중지';
-    final color = !operating || !seat.active
-        ? ChagokColors.soft
-        : switch (seat.occupancy) {
-            'EMPTY' => ChagokColors.greenLight,
-            'OCCUPIED' => const Color(0xFFE7E4DC),
-            _ => ChagokColors.goldLight,
-          };
+    final isEmpty = active && seat.occupancy == 'EMPTY';
+    final isOccupied = active && seat.occupancy == 'OCCUPIED';
+
+    final Color bgColor;
+    final Color fgColor;
+    final Color subColor;
+    final Color borderColor;
+
+    if (!active) {
+      bgColor = ChagokColors.inactive;
+      fgColor = ChagokColors.ink2;
+      subColor = ChagokColors.muted;
+      borderColor = Colors.transparent;
+    } else if (isEmpty) {
+      bgColor = ChagokColors.green;
+      fgColor = Colors.white;
+      subColor = Colors.white.withValues(alpha: 0.85);
+      borderColor = Colors.transparent;
+    } else if (isOccupied) {
+      bgColor = ChagokColors.occupied;
+      fgColor = ChagokColors.ink;
+      subColor = ChagokColors.ink2;
+      borderColor = Colors.transparent;
+    } else {
+      bgColor = const Color(0xFFF1F3F6);
+      fgColor = ChagokColors.ink2;
+      subColor = ChagokColors.muted;
+      borderColor = ChagokColors.muted2;
+    }
+
     final selected = selectedSeatId == seat.id;
     final label = '$floor · ${seat.number} · ${seat.typeLabel} · $status';
     return Semantics(
@@ -94,11 +148,11 @@ class ParkingMap extends StatelessWidget {
           child: Container(
             height: 49,
             decoration: BoxDecoration(
-              color: color,
+              color: bgColor,
               borderRadius: BorderRadius.circular(5),
               border: Border.all(
-                color: selected ? ChagokColors.red : ChagokColors.line,
-                width: selected ? 2 : 1,
+                color: selected ? ChagokColors.ink : borderColor,
+                width: selected ? 2.5 : 1,
               ),
             ),
             child: Column(
@@ -107,16 +161,18 @@ class ParkingMap extends StatelessWidget {
                 Text(
                   seat.number,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: fgColor,
                   ),
                 ),
                 Text(
                   seat.typeLabel,
-                  style: const TextStyle(
-                    fontSize: 8,
-                    color: ChagokColors.muted,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.w600,
+                    color: subColor,
                   ),
                 ),
               ],
@@ -129,18 +185,28 @@ class ParkingMap extends StatelessWidget {
 }
 
 class _Legend extends StatelessWidget {
-  const _Legend(this.color, this.label);
+  const _Legend(this.color, this.label, {this.borderColor});
   final Color color;
   final String label;
+  final Color? borderColor;
+
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(width: 7, height: 7, color: color),
-      const SizedBox(width: 4),
+      Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(2),
+          border: borderColor != null ? Border.all(color: borderColor!) : null,
+        ),
+      ),
+      const SizedBox(width: 5),
       Text(
         label,
-        style: const TextStyle(fontSize: 9, color: ChagokColors.muted),
+        style: const TextStyle(fontSize: 10, color: ChagokColors.muted),
       ),
     ],
   );
