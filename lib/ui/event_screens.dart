@@ -246,12 +246,50 @@ class EventParticipationPage extends StatefulWidget {
 class _EventParticipationPageState extends State<EventParticipationPage>
     with WidgetsBindingObserver {
   late final EventQueueController _controller;
+  String? _soldOutDialogEventId;
+  bool _soldOutDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = EventQueueController(widget.api)..start();
+    _controller = EventQueueController(widget.api)
+      ..addListener(_showSoldOutDialog)
+      ..start();
+  }
+
+  void _showSoldOutDialog() {
+    final state = _controller.snapshot;
+    if (!mounted || state == null || state.status != 'SOLD_OUT') return;
+
+    final eventId =
+        state.event.id ??
+        state.event.startedAt?.toIso8601String() ??
+        state.event.name;
+    if (_soldOutDialogOpen || _soldOutDialogEventId == eventId) return;
+    _soldOutDialogOpen = true;
+    _soldOutDialogEventId = eventId;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _soldOutDialogOpen = false;
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          content: const Text('선착순 마감되어 쿠폰 사용이 불가합니다.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('확인'),
+            ),
+          ],
+        ),
+      );
+      if (mounted) _soldOutDialogOpen = false;
+    });
   }
 
   @override
@@ -490,17 +528,20 @@ class _EventParticipationPageState extends State<EventParticipationPage>
         icon: Icons.hourglass_top_rounded,
         color: ChagokColors.gold,
         title: '쿠폰 발급을 기다리고 있어요',
-        description: '서버에서 확정한 접수 순서대로 처리합니다.',
+        description: '대기열에서 처리 중입니다. 잠시만 기다려 주세요.',
         child: Column(
           children: [
-            Text(
-              '${state.position ?? '–'}번째',
-              key: const ValueKey('event-position'),
-              style: const TextStyle(fontSize: 43, fontWeight: FontWeight.w600),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: const LinearProgressIndicator(
+                minHeight: 8,
+                backgroundColor: ChagokColors.line,
+              ),
             ),
-            Text(
-              '내 앞에 ${state.aheadCount ?? '–'}명 · 접수번호 ${state.ticketNumber ?? '–'}',
-              style: const TextStyle(fontSize: 12, color: ChagokColors.muted),
+            const SizedBox(height: 12),
+            const Text(
+              '발급 가능 여부를 확인하고 있습니다.',
+              style: TextStyle(fontSize: 12, color: ChagokColors.muted),
             ),
             const SizedBox(height: 20),
             OutlinedButton(
