@@ -288,11 +288,20 @@ void main() {
   testWidgets(
     'notification → detail → join → loading update → cancel → rejoin → issued',
     (tester) async {
+      // 로딩 애니메이션의 종료를 기다리지 않고 일정 프레임만 진행합니다.
+      Future<void> pumpUi() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+
       final api = FakeEventApi();
+
       await tester.pumpWidget(
         MaterialApp(
           theme: chagokTheme(),
@@ -329,6 +338,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(api.cancels, 1);
       expect(find.text('대기가 취소되었어요'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      // 다시 신청하면 로딩이 표시됩니다.
       await tester.tap(find.byKey(const ValueKey('event-join')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -338,13 +350,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('쿠폰이 발급되었어요!'), findsOneWidget);
       expect(find.text('TEST-round-1-9'), findsOneWidget);
+      expect(find.byKey(const ValueKey('event-cancel')), findsNothing);
       expect(find.text('준비한 쿠폰이 모두 소진되었어요'), findsNothing);
+
+      // 화면을 닫는 동작은 추가 취소 요청을 보내지 않습니다.
       await tester.tap(find.byTooltip('뒤로'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(api.cancels, 1, reason: '페이지를 닫아도 취소 요청을 보내지 않음');
       await tester.pumpWidget(const SizedBox());
+      await tester.pump();
       await api.updates.close();
+
       expect(tester.takeException(), isNull);
     },
   );
