@@ -174,8 +174,15 @@ class CarLocation {
 
 // 주차 정산: 진행 중 주차 기록 하나의 지금 요금 (Spring FeeDto)
 class ParkingFee {
-  const ParkingFee(this.recordId, this.plate, this.entryTime, this.parkedMinutes,
-      this.freeMinutes, this.amount, this.paymentState);
+  const ParkingFee(
+    this.recordId,
+    this.plate,
+    this.entryTime,
+    this.parkedMinutes,
+    this.freeMinutes,
+    this.amount,
+    this.paymentState,
+  );
   final int recordId;
   final String plate;
   final DateTime entryTime;
@@ -197,23 +204,40 @@ class ParkingFee {
 
 // 결제 준비 응답: 토스 결제창에 넘기는 값 (Spring PaymentReadyDto)
 class PaymentReady {
-  const PaymentReady(this.orderId, this.orderName, this.amount, this.customerKey);
+  const PaymentReady(
+    this.orderId,
+    this.orderName,
+    this.amount,
+    this.customerKey, {
+    this.settled = false,
+    this.discountAmount = 0,
+  });
   final String orderId;
   final String orderName;
   final int amount;
   final String customerKey;
+  final bool settled;
+  final int discountAmount;
 
   factory PaymentReady.fromJson(Json json) => PaymentReady(
     json['orderId'] as String,
     json['orderName'] as String,
     json['amount'] as int,
     json['customerKey'] as String,
+    settled: json['settled'] == true,
+    discountAmount: (json['discountAmount'] as num?)?.toInt() ?? 0,
   );
 }
 
 // 결제 한 건 (Spring PaymentDto)
 class PaymentRecord {
-  const PaymentRecord(this.orderId, this.plate, this.amount, this.status, this.approvedAt);
+  const PaymentRecord(
+    this.orderId,
+    this.plate,
+    this.amount,
+    this.status,
+    this.approvedAt,
+  );
   final String orderId;
   final String plate;
   final int amount;
@@ -225,6 +249,23 @@ class PaymentRecord {
     json['plateNumber'] as String,
     json['amount'] as int,
     json['status'] as String,
-    json['approvedAt'] == null ? null : DateTime.parse(json['approvedAt'] as String),
+    json['approvedAt'] == null
+        ? null
+        : DateTime.parse(json['approvedAt'] as String),
+  );
+}
+
+class MemberCoupon {
+  const MemberCoupon(this.id, this.name, this.status, this.expiresAt);
+  final int id;
+  final String name;
+  final String status;
+  final DateTime expiresAt;
+  bool get usable => status == 'ISSUED' && DateTime.now().isBefore(expiresAt);
+  factory MemberCoupon.fromJson(Json j) => MemberCoupon(
+    j['couponId'] as int,
+    j['name'] as String,
+    j['status'] as String,
+    DateTime.parse(j['expiresAt'] as String),
   );
 }

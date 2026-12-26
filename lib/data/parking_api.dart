@@ -8,6 +8,7 @@ import 'chat_models.dart';
 import 'event_models.dart';
 import 'event_stream.dart';
 import 'models.dart';
+import 'parking_stream.dart';
 
 class ApiException implements Exception {
   const ApiException(this.message, {this.status});
@@ -23,6 +24,7 @@ class ParkingApi implements EventApi {
     String? baseUrl,
     List<int>? branchIds,
     this.eventStreamClientFactory,
+    this.parkingStreamClientFactory,
   }) : _client = client ?? http.Client(),
        baseUrl = (baseUrl ?? ApiConfig.baseUrl).replaceFirst(
          RegExp(r'/+$'),
@@ -32,6 +34,7 @@ class ParkingApi implements EventApi {
 
   final http.Client _client;
   final http.Client Function()? eventStreamClientFactory;
+  final http.Client Function()? parkingStreamClientFactory;
   final String baseUrl;
   final List<int> branchIds;
   String? token;
@@ -69,6 +72,25 @@ class ParkingApi implements EventApi {
       uri: Uri.parse('$baseUrl/api/event/stream'),
       token: requestToken,
       clientFactory: eventStreamClientFactory,
+      onUnauthorized: () {
+        if (token == requestToken) {
+          token = null;
+          onUnauthorized?.call();
+        }
+      },
+    );
+  }
+
+  Stream<ParkingSignal> watchParking(int branchId) {
+    final requestToken = token;
+    if (requestToken == null) {
+      return Stream.error(const ApiException('로그인이 필요합니다.', status: 401));
+    }
+    return openParkingStream(
+      uri: Uri.parse('$baseUrl/api/parking/stream')
+          .replace(queryParameters: {'branchId': '$branchId'}),
+      token: requestToken,
+      clientFactory: parkingStreamClientFactory,
       onUnauthorized: () {
         if (token == requestToken) {
           token = null;
@@ -195,7 +217,8 @@ class ParkingApi implements EventApi {
     }
     return [
       for (final item in result['messages'] as List)
-        if (item is Json && item['content'] is String) ChatMessage.fromJson(item),
+        if (item is Json && item['content'] is String)
+          ChatMessage.fromJson(item),
     ];
   }
 
@@ -341,7 +364,9 @@ class ParkingApi implements EventApi {
     final result = await Future.wait<dynamic>([
       _request('GET', '/get_floorAll', query: {'branchId': '${branch.id}'}),
       _request('GET', '/get_remainSeats', query: {'branchId': '${branch.id}'}),
+      _request('GET', '/get_branch', query: {'branchId': '${branch.id}'}),
     ]);
+    final currentBranch = BranchInfo.fromJson(result[2] as Json);
     final floors =
         (result[0] as List).map((j) => FloorInfo.fromJson(j as Json)).toList()
           ..sort((a, b) => b.order.compareTo(a.order));
@@ -362,7 +387,7 @@ class ParkingApi implements EventApi {
             return ZoneParking(
               zone,
               seats,
-              operating: branch.operating && floor.active,
+              operating: currentBranch.operating && floor.active,
             );
           }),
         );
@@ -370,11 +395,16 @@ class ParkingApi implements EventApi {
       }),
     );
     return BranchParking(
-      branch,
+      currentBranch,
       parking,
       (result[1] as Json)['remainingSeats'] as int,
     );
   }
+
+  Future<List<MemberCoupon>> getMyCoupons() async =>
+      (await _request('GET', '/api/event/coupons') as List)
+          .map((j) => MemberCoupon.fromJson(j as Json))
+          .toList();
 
   // ---------- 주차 정산 (앱 사전 결제) ----------
 
@@ -385,8 +415,15 @@ class ParkingApi implements EventApi {
           .toList();
 
   // 결제 준비: 서버가 금액을 계산하고 주문번호 발급
-  Future<PaymentReady> readyPayment(int recordId) async => PaymentReady.fromJson(
-    await _request('POST', '/post_paymentReady', body: {'recordId': recordId}) as Json,
+  Future<PaymentReady> readyPayment(
+    int recordId, {
+    int? memberCouponId,
+  }) async => PaymentReady.fromJson(
+    await _request(
+      'POST',
+      '/post_paymentReady',
+      body: {'recordId': recordId, 'memberCouponId': ?memberCouponId},
+    ) as Json,
   );
 
   // 결제 승인: 결제창 성공 값으로 서버가 토스에 최종 승인

@@ -36,6 +36,8 @@ class _ParkingPayCardState extends State<ParkingPayCard> {
   List<ParkingFee>? _fees; // null: 불러오는 중
   String? _error;
   int? _payingRecordId;
+  List<MemberCoupon> _coupons = [];
+  final Map<int, int> _selectedCoupons = {};
 
   @override
   void initState() {
@@ -47,7 +49,16 @@ class _ParkingPayCardState extends State<ParkingPayCard> {
     setState(() => _error = null);
     try {
       final fees = await widget.api.getMyParking();
-      if (mounted) setState(() => _fees = fees);
+      final coupons = await widget.api.getMyCoupons();
+      if (mounted) {
+        setState(() {
+          _fees = fees;
+          _coupons = coupons;
+          _selectedCoupons.removeWhere(
+            (record, id) => !coupons.any((c) => c.id == id && c.usable),
+          );
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     }
@@ -57,11 +68,44 @@ class _ParkingPayCardState extends State<ParkingPayCard> {
   Future<void> _pay(ParkingFee fee) async {
     setState(() => _payingRecordId = fee.recordId);
     try {
-      final ready = await widget.api.readyPayment(fee.recordId);
+      final selected = _selectedCoupons[fee.recordId];
+      if (selected != null) {
+        final accepted = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('무료주차쿠폰 사용'),
+            content: const Text(
+              '쿠폰 1장을 사용해 현재 정산금액을 0원으로 처리할까요? 정산 후 출차 유예시간이 지나면 추가 요금이 발생할 수 있습니다.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('취소'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('0원 정산'),
+              ),
+            ],
+          ),
+        );
+        if (accepted != true) return;
+      }
+      final ready = await widget.api.readyPayment(
+        fee.recordId,
+        memberCouponId: selected,
+      );
       if (!mounted) return;
+      if (ready.settled) {
+        showNotice(context, '무료주차쿠폰으로 0원 정산이 완료되었습니다. 출차 유예시간 내 출차해주세요.');
+        _selectedCoupons.remove(fee.recordId);
+        await _load();
+        return;
+      }
       final paid = await Navigator.of(context).push<bool>(
         MaterialPageRoute(
-          builder: (_) => PaymentScreen(api: widget.api, ready: ready, plate: fee.plate),
+          builder: (_) =>
+              PaymentScreen(api: widget.api, ready: ready, plate: fee.plate),
         ),
       );
       if (!mounted) return;
@@ -92,22 +136,50 @@ class _ParkingPayCardState extends State<ParkingPayCard> {
           Row(
             children: [
               const Expanded(
-                child: Text('주차 정산', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                child: Text(
+                  '주차 정산',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
               ),
               IconButton(
                 onPressed: _load,
-                icon: const Icon(Icons.refresh, size: 18, color: ChagokColors.muted),
+                icon: const Icon(
+                  Icons.refresh,
+                  size: 18,
+                  color: ChagokColors.muted,
+                ),
                 tooltip: '새로고침',
               ),
             ],
           ),
+          TextButton.icon(
+            onPressed: () async {
+              await Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => CouponWalletScreen(api: widget.api),
+                ),
+              );
+              if (mounted) await _load();
+            },
+            icon: const Icon(Icons.confirmation_number_outlined, size: 18),
+            label: const Text('내 쿠폰함'),
+          ),
           const SizedBox(height: 6),
           if (_error != null)
-            Text(_error!, style: const TextStyle(fontSize: 12, color: ChagokColors.red))
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 12, color: ChagokColors.red),
+            )
           else if (fees == null)
-            const Text('불러오는 중…', style: TextStyle(fontSize: 12, color: ChagokColors.muted))
+            const Text(
+              '불러오는 중…',
+              style: TextStyle(fontSize: 12, color: ChagokColors.muted),
+            )
           else if (fees.isEmpty)
-            const Text('지금 주차 중인 차량이 없어요.', style: TextStyle(fontSize: 12, color: ChagokColors.muted))
+            const Text(
+              '지금 주차 중인 차량이 없어요.',
+              style: TextStyle(fontSize: 12, color: ChagokColors.muted),
+            )
           else
             for (final fee in fees) _feeRow(fee),
         ],
@@ -122,37 +194,90 @@ class _ParkingPayCardState extends State<ParkingPayCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(fee.plate, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          Text(
+            fee.plate,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 4),
           Text(
             '주차 ${minutesText(fee.parkedMinutes)} · 무료 ${minutesText(fee.freeMinutes)}',
             style: const TextStyle(fontSize: 12, color: ChagokColors.muted),
           ),
+          if (fee.amount > 0) ...[
+            for (final coupon in _coupons.where((c) => c.usable))
+              Material(
+                color: Colors.transparent,
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _selectedCoupons[fee.recordId] == coupon.id,
+                  onChanged: paying
+                      ? null
+                      : (checked) => setState(() {
+                          if (checked == true) {
+                            _selectedCoupons[fee.recordId] = coupon.id;
+                          } else {
+                            _selectedCoupons.remove(fee.recordId);
+                          }
+                        }),
+                  title: Text('무료주차쿠폰 · ${coupon.name}'),
+                  subtitle: Text(
+                    '전액 할인 · ${coupon.expiresAt.toLocal().toString().substring(0, 16)}까지',
+                  ),
+                ),
+              ),
+            if (_selectedCoupons.containsKey(fee.recordId))
+              const Text(
+                '쿠폰 적용 예상금액 0원 · 최종 금액은 서버에서 확인합니다.',
+                style: TextStyle(color: ChagokColors.green, fontSize: 12),
+              ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: Text(won(fee.amount), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                child: Text(
+                  won(fee.amount),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
               if (fee.amount > 0)
                 SizedBox(
                   width: 120,
                   child: FilledButton(
                     onPressed: paying ? null : () => _pay(fee),
-                    style: FilledButton.styleFrom(minimumSize: const Size(120, 44)),
-                    child: Text(paying ? '준비 중…' : '정산하기'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(120, 44),
+                    ),
+                    child: Text(
+                      paying
+                          ? '준비 중…'
+                          : _selectedCoupons.containsKey(fee.recordId)
+                          ? '0원 정산'
+                          : '정산하기',
+                    ),
                   ),
                 )
               else
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: ChagokColors.greenLight,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     fee.paymentState == 'PAID' ? '정산 완료' : '무료 출차 가능',
-                    style: const TextStyle(fontSize: 12, color: ChagokColors.green, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: ChagokColors.green,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
             ],
@@ -167,7 +292,12 @@ class _ParkingPayCardState extends State<ParkingPayCard> {
 // - 토스 키가 있고 안드로이드·iOS면: 토스 결제위젯(결제수단·약관) → 결제창 → 받은 paymentKey로 서버 승인
 // - 그 외(윈도우·웹, 키 없음): 서버 모의 승인 (결제키는 MOCK-주문번호, 서버 TOSS_MOCK=true일 때만 성공)
 class PaymentScreen extends StatefulWidget {
-  const PaymentScreen({super.key, required this.api, required this.ready, required this.plate});
+  const PaymentScreen({
+    super.key,
+    required this.api,
+    required this.ready,
+    required this.plate,
+  });
   final ParkingApi api;
   final PaymentReady ready;
   final String plate;
@@ -207,13 +337,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
     try {
       _methodControl = await paymentWidget.renderPaymentMethods(
         selector: _methodsSelector,
-        amount: Amount(value: widget.ready.amount, currency: Currency.KRW, country: 'KR'),
+        amount: Amount(
+          value: widget.ready.amount,
+          currency: Currency.KRW,
+          country: 'KR',
+        ),
       );
     } catch (error) {
       _showError('결제수단을 불러오지 못했어요. $error');
     }
     try {
-      _agreementControl = await paymentWidget.renderAgreement(selector: _agreementSelector);
+      _agreementControl = await paymentWidget.renderAgreement(
+        selector: _agreementSelector,
+      );
     } catch (error) {
       _showError('약관을 불러오지 못했어요. $error');
     }
@@ -248,18 +384,25 @@ class _PaymentScreenState extends State<PaymentScreen> {
   // 토스 결제: 결제창 인증 → 성공 값(paymentKey·orderId·amount)으로 서버가 최종 승인
   Future<bool> _payWithToss() async {
     final paymentWidget = _paymentWidget;
-    if (paymentWidget == null || _methodControl == null || _agreementControl == null) {
+    if (paymentWidget == null ||
+        _methodControl == null ||
+        _agreementControl == null) {
       _showError('결제위젯을 불러오는 중이에요. 잠시 후 다시 눌러 주세요.');
       return false;
     }
-    final agreement = await _agreementControl!.getAgreementStatus().timeout(const Duration(seconds: 5));
+    final agreement = await _agreementControl!.getAgreementStatus().timeout(
+      const Duration(seconds: 5),
+    );
     if (agreement.agreedRequiredTerms != true) {
       _showError('필수 약관에 동의해 주세요.');
       return false;
     }
 
     final Result result = await paymentWidget.requestPayment(
-      paymentInfo: PaymentInfo(orderId: widget.ready.orderId, orderName: widget.ready.orderName),
+      paymentInfo: PaymentInfo(
+        orderId: widget.ready.orderId,
+        orderName: widget.ready.orderName,
+      ),
     );
 
     final success = result.success;
@@ -290,7 +433,12 @@ class _PaymentScreenState extends State<PaymentScreen> {
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Row(
       children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: ChagokColors.muted))),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13, color: ChagokColors.muted),
+          ),
+        ),
         Text(value, style: const TextStyle(fontSize: 13)),
       ],
     ),
@@ -301,32 +449,61 @@ class _PaymentScreenState extends State<PaymentScreen> {
     body: SafeArea(
       child: Column(
         children: [
-          PageHeader(title: '주차 요금 결제', onBack: () => Navigator.of(context).pop(false)),
+          PageHeader(
+            title: '주차 요금 결제',
+            onBack: () => Navigator.of(context).pop(false),
+          ),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
               children: [
-                Text(widget.plate, style: const TextStyle(fontSize: 14, color: ChagokColors.muted)),
+                Text(
+                  widget.plate,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: ChagokColors.muted,
+                  ),
+                ),
                 const SizedBox(height: 4),
-                Text(won(widget.ready.amount), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                Text(
+                  won(widget.ready.amount),
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 20),
                 _row('상품', widget.ready.orderName),
                 _row('주문번호', widget.ready.orderId.substring(0, 15)),
                 if (_useToss && _paymentWidget != null) ...[
                   // 토스 결제위젯: 결제수단 선택 + 약관 동의
-                  PaymentMethodWidget(paymentWidget: _paymentWidget!, selector: _methodsSelector),
-                  AgreementWidget(paymentWidget: _paymentWidget!, selector: _agreementSelector),
+                  PaymentMethodWidget(
+                    paymentWidget: _paymentWidget!,
+                    selector: _methodsSelector,
+                  ),
+                  AgreementWidget(
+                    paymentWidget: _paymentWidget!,
+                    selector: _agreementSelector,
+                  ),
                   const SizedBox(height: 8),
                   const Text(
                     '토스페이먼츠 테스트 결제입니다. 실제 금액은 결제되지 않아요.',
-                    style: TextStyle(fontSize: 11, color: ChagokColors.muted, height: 1.6),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: ChagokColors.muted,
+                      height: 1.6,
+                    ),
                   ),
                 ] else ...[
                   _row('결제 수단', '테스트 결제'),
                   const SizedBox(height: 12),
                   const Text(
                     '시연용 모의 결제입니다. 실제 금액은 결제되지 않아요.',
-                    style: TextStyle(fontSize: 11, color: ChagokColors.muted, height: 1.6),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: ChagokColors.muted,
+                      height: 1.6,
+                    ),
                   ),
                 ],
               ],
@@ -336,11 +513,80 @@ class _PaymentScreenState extends State<PaymentScreen> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
             child: FilledButton(
               onPressed: _paying ? null : _pay,
-              child: Text(_paying ? '결제 진행 중…' : '${won(widget.ready.amount)} 결제하기'),
+              child: Text(
+                _paying ? '결제 진행 중…' : '${won(widget.ready.amount)} 결제하기',
+              ),
             ),
           ),
         ],
       ),
+    ),
+  );
+}
+
+class CouponWalletScreen extends StatefulWidget {
+  const CouponWalletScreen({super.key, required this.api});
+  final ParkingApi api;
+  @override
+  State<CouponWalletScreen> createState() => _CouponWalletScreenState();
+}
+
+class _CouponWalletScreenState extends State<CouponWalletScreen> {
+  late Future<List<MemberCoupon>> _items;
+  @override
+  void initState() {
+    super.initState();
+    _items = widget.api.getMyCoupons();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('내 쿠폰함'),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.refresh),
+          onPressed: () => setState(() => _items = widget.api.getMyCoupons()),
+        ),
+      ],
+    ),
+    body: FutureBuilder<List<MemberCoupon>>(
+      future: _items,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text('쿠폰을 불러오지 못했어요. ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final items = snapshot.data!;
+        if (items.isEmpty) {
+          return const Center(child: Text('발급받은 쿠폰이 없습니다. 알림의 이벤트에서 신청해주세요.'));
+        }
+        return ListView(
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('정산당 1장 · 발급 후 7일 · 현재 정산금액 전액 할인'),
+            ),
+            for (final c in items)
+              ListTile(
+                leading: const Icon(Icons.confirmation_number_outlined),
+                title: Text(c.name),
+                subtitle: Text(
+                  '${c.expiresAt.toLocal().toString().substring(0, 16)}까지',
+                ),
+                trailing: Text(
+                  c.usable
+                      ? '사용 가능'
+                      : c.status == 'USED'
+                      ? '사용 완료'
+                      : '기간 만료',
+                ),
+              ),
+          ],
+        );
+      },
     ),
   );
 }

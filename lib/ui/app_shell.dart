@@ -6,11 +6,13 @@ import '../data/models.dart';
 import '../data/parking_api.dart';
 import '../data/push_messaging.dart';
 import '../state/app_controller.dart';
+import '../state/parking_live_controller.dart';
 import 'design.dart';
 import 'dialogs.dart';
 import 'event_screens.dart';
 import 'parking_chat.dart';
 import 'parking_screens.dart';
+import 'parking_stay_card.dart';
 import 'push_registration_panel.dart';
 import 'vehicle_screens.dart';
 
@@ -22,7 +24,7 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   static const _notificationsTab = 3;
 
   int _tab = 1;
@@ -35,6 +37,9 @@ class _AppShellState extends State<AppShell> {
   bool _loading = true;
   String? _error;
   CarLocation? _carLocation;
+  ParkingFee? _carParkingFee;
+  bool _carParkingLoading = false;
+  bool _carParkingFailed = false;
   int? _reportedSeatId;
   bool _locationChecked = false;
   bool _findingCar = false;
@@ -44,12 +49,20 @@ class _AppShellState extends State<AppShell> {
   bool _withdrawing = false;
   StreamSubscription<PushMessage>? _foregroundPushSubscription;
   ScaffoldMessengerState? _pushMessenger;
+  late final ParkingLiveController _parkingLive;
+  bool _parkingFetching = false;
+  int? _pendingParkingRefresh;
 
   AppController get controller => widget.controller;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _parkingLive = ParkingLiveController(
+      watch: controller.api.watchParking,
+      onRefresh: _onParkingChanged,
+    );
     _selectedVehicleId = controller.selectedVehicleId;
     controller.addListener(_controllerChanged);
     if (controller.consumePushOpenRequest()) _tab = _notificationsTab;
@@ -61,14 +74,35 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _parkingLive.dispose();
     controller.removeListener(_controllerChanged);
     unawaited(_foregroundPushSubscription?.cancel());
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _parkingLive.resume();
+    } else {
+      _parkingLive.pause();
+    }
+  }
+
+  void _onParkingChanged(int branchId) {
+    if (!mounted || !controller.loggedIn || branchId != _branchId) return;
+    if (_parkingFetching) {
+      _pendingParkingRefresh = branchId;
+      return;
+    }
+    unawaited(_loadBranch(branchId, background: true));
+  }
+
   void _controllerChanged() {
     if (!mounted) return;
     if (!controller.loggedIn) {
+      _parkingLive.pause();
       _pushMessenger
         ?..clearSnackBars()
         ..removeCurrentSnackBar();
@@ -80,6 +114,9 @@ class _AppShellState extends State<AppShell> {
       setState(() {
         _selectedVehicleId = controller.selectedVehicleId;
         _carLocation = null;
+        _carParkingFee = null;
+        _carParkingLoading = false;
+        _carParkingFailed = false;
         _reportedSeatId = null;
         _locationChecked = false;
         _findingCar = false;
@@ -165,25 +202,36 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  Future<void> _loadBranch(int branchId) async {
+  Future<void> _loadBranch(int branchId, {bool background = false}) async {
     final version = ++_loadVersion;
     final branch = _branches.firstWhere((b) => b.id == branchId);
-    final oldFloorId = _branchId == branchId ? _floorId : null;
+    final sameBranch = _branchId == branchId;
+    _parkingFetching = true;
+    _pendingParkingRefresh = null;
+    _parkingLive.selectBranch(branchId);
     setState(() {
-      _loading = true;
       _error = null;
       _branchId = branchId;
-      _parking = null;
-      _seatId = null;
+      if (!background) {
+        _loading = true;
+        _parking = null;
+        _seatId = null;
+      }
     });
     try {
       final parking = await controller.api.getParking(branch);
       if (!mounted || version != _loadVersion) return;
       setState(() {
         _parking = parking;
-        _floorId = parking.floors.any((f) => f.floor.id == oldFloorId)
-            ? oldFloorId
+        _branches = [
+          for (final item in _branches)
+            item.id == branchId ? parking.branch : item,
+        ];
+        _floorId =
+            sameBranch && parking.floors.any((f) => f.floor.id == _floorId)
+            ? _floorId
             : parking.floors.firstOrNull?.floor.id;
+        if (_seatId != null && parking.locate(_seatId!) == null) _seatId = null;
         _loading = false;
       });
     } catch (error) {
@@ -192,6 +240,14 @@ class _AppShellState extends State<AppShell> {
           _loading = false;
           _error = _message(error);
         });
+      }
+    } finally {
+      if (mounted && version == _loadVersion) {
+        _parkingFetching = false;
+        if (_pendingParkingRefresh == _branchId) {
+          _pendingParkingRefresh = null;
+          _onParkingChanged(branchId);
+        }
       }
     }
   }
@@ -210,7 +266,12 @@ class _AppShellState extends State<AppShell> {
       _carLocation = null;
       _reportedSeatId = null;
       _locationChecked = false;
+      _carParkingFee = null;
+      _carParkingLoading = true;
+      _carParkingFailed = false;
     });
+    // A timing lookup failure must not discard a successfully resolved location.
+    unawaited(_loadCarParking(vehicle, version));
     try {
       final seatId = await controller.api.getVehicleSeat(vehicle.id);
       CarLocation? location;
@@ -250,11 +311,39 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
+  Future<void> _loadCarParking(VehicleInfo vehicle, int version) async {
+    try {
+      final records = await controller.api.getMyParking();
+      String normalizedPlate(String plate) =>
+          plate.replaceAll(RegExp(r'\s+'), '').toUpperCase();
+      final parking = records
+          .where(
+            (record) =>
+                normalizedPlate(record.plate) == normalizedPlate(vehicle.plate),
+          )
+          .firstOrNull;
+      if (!mounted || version != _findVersion) return;
+      setState(() {
+        _carParkingFee = parking;
+        _carParkingLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || version != _findVersion) return;
+      setState(() {
+        _carParkingLoading = false;
+        _carParkingFailed = true;
+      });
+    }
+  }
+
   void _showCarOnMap() {
     final location = _carLocation;
     if (location == null) return;
     // 진행 중이던 다른 지점 조회가 차량 위치 화면을 덮어쓰지 않게 합니다.
     _loadVersion++;
+    _parkingFetching = false;
+    _pendingParkingRefresh = null;
+    _parkingLive.selectBranch(location.parking.branch.id);
     setState(() {
       _parking = location.parking;
       _branchId = location.parking.branch.id;
@@ -365,6 +454,9 @@ class _AppShellState extends State<AppShell> {
               onManageVehicles: _manageVehicles,
               location: _carLocation,
               reportedSeatId: _reportedSeatId,
+              parkingFee: _carParkingFee,
+              stayLoading: _carParkingLoading,
+              stayFailed: _carParkingFailed,
               checked: _locationChecked,
               loading: _findingCar,
               error: _carError,
@@ -476,6 +568,9 @@ class _FindCarScreen extends StatelessWidget {
     required this.onManageVehicles,
     required this.location,
     required this.reportedSeatId,
+    required this.parkingFee,
+    required this.stayLoading,
+    required this.stayFailed,
     required this.checked,
     required this.loading,
     required this.error,
@@ -488,11 +583,27 @@ class _FindCarScreen extends StatelessWidget {
   final VoidCallback onManageVehicles;
   final CarLocation? location;
   final int? reportedSeatId;
+  final ParkingFee? parkingFee;
+  final bool stayLoading;
+  final bool stayFailed;
   final bool checked;
   final bool loading;
   final String? error;
   final VoidCallback onFind;
   final VoidCallback onShowMap;
+
+  String get _locationText {
+    if (loading) return '차량의 주차 위치를 확인하고 있습니다.';
+    if (location != null) return location!.label;
+    if (!checked) return '버튼을 눌러 현재 주차 위치를 확인하세요.';
+    if (reportedSeatId != null) {
+      return '주차면 ID $reportedSeatId · 상세 위치를 확인할 수 없습니다.';
+    }
+    if (stayLoading) return '입차 기록을 확인하고 있습니다.';
+    if (parkingFee != null) return '입차가 확인되었습니다.\n주차 위치는 아직 확인되지 않았습니다.';
+    if (stayFailed) return '주차 위치가 아직 확인되지 않았습니다.';
+    return '현재 주차 중인 차량이 아닙니다.';
+  }
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -524,7 +635,10 @@ class _FindCarScreen extends StatelessWidget {
             children: [
               const Text('등록된 차량이 없습니다.'),
               const SizedBox(height: 16),
-              FilledButton(onPressed: onManageVehicles, child: const Text('차량 등록하기')),
+              FilledButton(
+                onPressed: onManageVehicles,
+                child: const Text('차량 등록하기'),
+              ),
             ],
           ),
         ),
@@ -553,30 +667,90 @@ class _FindCarScreen extends StatelessWidget {
           child: Column(
             children: [
               Container(
-                width: 68,
-                height: 68,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
                   color: ChagokColors.accentSoft,
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: const Icon(
                   Icons.directions_car_outlined,
-                  size: 38,
+                  size: 30,
                   color: ChagokColors.accent,
                 ),
               ),
               const SizedBox(height: 18),
-              Text(
-                location?.label ??
-                    (checked
-                        ? reportedSeatId == null
-                              ? '주차 위치가 아직 확인되지 않았습니다.'
-                              : '주차면 ID $reportedSeatId · 상세 위치를 확인할 수 없습니다.'
-                        : '버튼을 눌러 현재 주차 위치를 확인하세요.'),
-                key: const ValueKey('car-location'),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, height: 1.7),
-              ),
+              if (location != null)
+                Semantics(
+                  label: location!.label,
+                  child: ExcludeSemantics(
+                    child: Column(
+                      children: [
+                        const Text(
+                          '현재 주차 위치',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: ChagokColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${location!.floor.floor.name} · ${location!.seat.number}',
+                            key: const ValueKey('car-location'),
+                            style: const TextStyle(
+                              fontSize: 36,
+                              fontWeight: FontWeight.w800,
+                              color: ChagokColors.accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${location!.parking.branch.name} · ${location!.zone.zone.name}구역',
+                          key: const ValueKey('car-location-details'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: ChagokColors.ink2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  _locationText,
+                  key: const ValueKey('car-location'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, height: 1.7),
+                ),
+              if (parkingFee != null) ...[
+                const SizedBox(height: 16),
+                ParkingStayCard(parking: parkingFee!),
+              ] else if (stayLoading) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  '입차 시간 정보를 확인하고 있습니다…',
+                  style: TextStyle(fontSize: 12, color: ChagokColors.muted),
+                ),
+              ] else if (stayFailed) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  '주차 시간 정보를 불러오지 못했습니다. 다시 확인해주세요.',
+                  key: ValueKey('car-parking-error'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: ChagokColors.muted),
+                ),
+              ] else if (checked && reportedSeatId != null) ...[
+                const SizedBox(height: 14),
+                const Text(
+                  '입차 시각 정보가 아직 확인되지 않았습니다.',
+                  style: TextStyle(fontSize: 12, color: ChagokColors.muted),
+                ),
+              ],
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -589,12 +763,20 @@ class _FindCarScreen extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 24),
-              FilledButton(
-                onPressed: loading ? null : onFind,
-                child: Text(loading ? '위치 확인 중…' : '내 차 위치 확인'),
-              ),
-              if (location != null)
-                TextButton(onPressed: onShowMap, child: const Text('지도에서 보기')),
+              if (location != null) ...[
+                FilledButton(
+                  onPressed: onShowMap,
+                  child: const Text('지도에서 보기'),
+                ),
+                TextButton(
+                  onPressed: loading ? null : onFind,
+                  child: Text(loading ? '위치 확인 중…' : '내 차 위치 확인'),
+                ),
+              ] else
+                FilledButton(
+                  onPressed: loading ? null : onFind,
+                  child: Text(loading ? '위치 확인 중…' : '내 차 위치 확인'),
+                ),
             ],
           ),
         ),
@@ -682,7 +864,11 @@ class _MyScreen extends StatelessWidget {
                 () => showNotice(context, '주차 정산은 준비 중입니다.'),
               ),
               const Divider(height: 1, color: ChagokColors.lineSoft),
-              _MenuRow(Icons.workspace_premium_outlined, '등급 전용 구역', onMembership),
+              _MenuRow(
+                Icons.workspace_premium_outlined,
+                '등급 전용 구역',
+                onMembership,
+              ),
               const Divider(height: 1, color: ChagokColors.lineSoft),
               _MenuRow(Icons.directions_car_outlined, '차량 등록 · 변경', onRegister),
             ],
