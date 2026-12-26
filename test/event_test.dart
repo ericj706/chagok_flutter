@@ -286,7 +286,7 @@ void main() {
   );
 
   testWidgets(
-    'notification → detail → join → rank update → cancel → rejoin → issued',
+    'notification → detail → join → loading update → cancel → rejoin → issued',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -305,32 +305,43 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byKey(const ValueKey('event-notification-card')));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(api.joins, 0, reason: '카드 클릭이나 상세 진입만으로 신청하지 않음');
       await tester.tap(find.byKey(const ValueKey('event-join')));
-      await tester.pumpAndSettle();
-      expect(find.text('3번째'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('쿠폰 발급을 기다리고 있어요'), findsOneWidget);
+      expect(find.text('3번째'), findsNothing);
       api.emit(snapshot(status: 'WAITING', revision: 3, position: 2));
-      await tester.pumpAndSettle();
-      expect(find.text('2번째'), findsOneWidget);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('쿠폰 발급을 기다리고 있어요'), findsOneWidget);
+      expect(find.text('2번째'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('event-cancel')));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.widgetWithText(TextButton, '대기 취소'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(api.cancels, 1);
       expect(find.text('대기가 취소되었어요'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('event-join')));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(api.joins, 2);
       api.emit(snapshot(status: 'ISSUED', revision: 8, eventStatus: 'ENDED'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('쿠폰이 발급되었어요!'), findsOneWidget);
       expect(find.text('TEST-round-1-9'), findsOneWidget);
       expect(find.text('준비한 쿠폰이 모두 소진되었어요'), findsNothing);
       await tester.tap(find.byTooltip('뒤로'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(api.cancels, 1, reason: '페이지를 닫아도 취소 요청을 보내지 않음');
       await tester.pumpWidget(const SizedBox());
       await api.updates.close();

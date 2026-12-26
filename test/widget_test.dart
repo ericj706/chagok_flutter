@@ -13,10 +13,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiFixture {
+  final branchIds = <int>[1];
+  final parkingStreams = <_ParkingStreamClient>[];
+  bool addedFloor = false;
+  String firstOccupancy = 'EMPTY';
+  Completer<void>? floorGate;
   final requests = <http.Request>[];
   bool expired = false;
   bool signupConflict = false;
   bool failVehicleRefresh = false;
+  bool failParkingLookup = false;
+  int? firstVehicleSeat = 1;
+  Completer<void>? parkingGate;
+  final parkingFees = <Json>[
+    {
+      'recordId': 41,
+      'plateNumber': '123가 4567',
+      'entryTime': '2026-12-26T10:00:00',
+      'parkedMinutes': 135,
+      'freeMinutes': 30,
+      'amount': 7000,
+      'paymentState': 'UNPAID',
+    },
+  ];
   int withdrawalStatus = 204;
   Completer<void>? withdrawalGate;
   int pushStatus = 204;
@@ -50,7 +69,12 @@ class ApiFixture {
 
   late final api = ParkingApi(
     baseUrl: 'http://test:8080',
-    branchIds: [1],
+    branchIds: branchIds,
+    parkingStreamClientFactory: () {
+      final client = _ParkingStreamClient();
+      parkingStreams.add(client);
+      return client;
+    },
     client: MockClient((request) async {
       requests.add(request);
       final path = request.url.path;
@@ -91,6 +115,17 @@ class ApiFixture {
         }
         return http.Response('', 204);
       }
+      if (path == '/get_myParking') {
+        await parkingGate?.future;
+        return failParkingLookup
+            ? response({'message': '주차 시간 조회 실패'}, 503)
+            : response(parkingFees);
+      }
+      if (path == '/get_floorAll' && floorGate != null) {
+        final gate = floorGate;
+        floorGate = null;
+        await gate!.future;
+      }
       return switch (path) {
         '/auth/user' => response({
           'id': secondAccount ? 8 : 7,
@@ -110,15 +145,27 @@ class ApiFixture {
         '/patch_vehicle' => _updateVehicle(request, body),
         '/get_vehicle' => response({
           'vehicleId': int.parse(request.url.queryParameters['vehicleId']!),
-          'seatId': request.url.queryParameters['vehicleId'] == '31' ? 1 : null,
+          'seatId': request.url.queryParameters['vehicleId'] == '31'
+              ? firstVehicleSeat
+              : null,
         }),
         '/get_branch' => response({
-          'branchId': 1,
-          'name': '테스트점',
+          'branchId': int.parse(request.url.queryParameters['branchId']!),
+          'name': request.url.queryParameters['branchId'] == '2'
+              ? '판교점'
+              : '테스트점',
           'address': '서울',
           'status': 'OPERATING',
         }),
         '/get_floorAll' => response([
+          if (addedFloor)
+            {
+              'floorId': 13,
+              'floorName': 'B3',
+              'floorOrder': -3,
+              'floorType': 'NORMAL',
+              'active': true,
+            },
           {
             'floorId': 11,
             'floorName': 'B1',
@@ -148,7 +195,7 @@ class ApiFixture {
         '/get_seats' => response(
           switch (request.url.queryParameters['zoneId']) {
             '101' => [
-              _seat(1, 'A-01', 'EMPTY'),
+              _seat(1, 'A-01', firstOccupancy),
               _seat(2, 'A-02', 'OCCUPIED'),
               _seat(3, 'A-03', 'UNKNOWN'),
               _seat(4, 'A-04', 'EMPTY', active: false),
@@ -182,6 +229,36 @@ class ApiFixture {
     );
     vehicle.addAll(body);
     return response(vehicle);
+  }
+}
+
+class _ParkingStreamClient extends http.BaseClient {
+  final bytes = StreamController<List<int>>();
+  int? branchId;
+  bool closed = false;
+
+  void emit() {
+    if (!closed) {
+      bytes.add(
+        utf8.encode('event: parking-changed\ndata: {"branchId":$branchId}\n\n'),
+      );
+    }
+  }
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    branchId = int.parse(request.url.queryParameters['branchId']!);
+    return http.StreamedResponse(
+      bytes.stream,
+      200,
+      headers: {'content-type': 'text/event-stream'},
+    );
+  }
+
+  @override
+  void close() {
+    closed = true;
+    unawaited(bytes.close());
   }
 }
 
@@ -263,6 +340,87 @@ Future<void> openWithdrawal(WidgetTester tester) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('주차 변경 신호는 화면을 유지하며 새 층과 점유 상태를 자동으로 다시 조회한다', (tester) async {
+    final fixture = ApiFixture();
+    await start(tester, fixture);
+    await login(tester);
+    final reads = fixture.requests
+        .where((r) => r.url.path == '/get_floorAll')
+        .length;
+    fixture.addedFloor = true;
+    fixture.firstOccupancy = 'OCCUPIED';
+    for (var i = 0; i < 20; i++) {
+      fixture.parkingStreams.single.emit();
+    }
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('floor-B3')), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('floor-B1')))
+          .selected,
+      isTrue,
+    );
+    expect(
+      fixture.requests.where((r) => r.url.path == '/get_floorAll').length,
+      reads + 1,
+    );
+    await tester.tap(find.text('A-01'));
+    await tester.pumpAndSettle();
+    expect(find.text('일반 · 주차 중'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(fixture.parkingStreams.single.closed, isTrue);
+  });
+
+  testWidgets('지점을 변경하면 이전 SSE 연결을 닫고 새 지점으로 구독한다', (tester) async {
+    final fixture = ApiFixture()..branchIds.add(2);
+    await start(tester, fixture);
+    await login(tester);
+    final first = fixture.parkingStreams.single;
+    expect(first.branchId, 1);
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('판교점').last);
+    await tester.pumpAndSettle();
+    expect(first.closed, isTrue);
+    expect(fixture.parkingStreams.last.branchId, 2);
+    expect(
+      fixture.requests
+          .lastWhere((r) => r.url.path == '/get_floorAll')
+          .url
+          .queryParameters['branchId'],
+      '2',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('조회 중 받은 추가 변경 신호도 조회 완료 후 한 번 더 반영한다', (tester) async {
+    final fixture = ApiFixture();
+    await start(tester, fixture);
+    await login(tester);
+    final reads = fixture.requests
+        .where((r) => r.url.path == '/get_floorAll')
+        .length;
+    final gate = Completer<void>();
+    fixture.floorGate = gate;
+    fixture.parkingStreams.single.emit();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    fixture.parkingStreams.single.emit();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    fixture.addedFloor = true;
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('floor-B3')), findsOneWidget);
+    expect(
+      fixture.requests.where((r) => r.url.path == '/get_floorAll').length,
+      reads + 2,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('Firebase 설정 없이 앱 진입점에서 로그인 화면을 연다', (tester) async {
     await tester.runAsync(app.main);
@@ -666,7 +824,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('내 차 위치 확인'));
     await tester.pumpAndSettle();
-    expect(find.text('테스트점 · B1 · A구역 · A-01'), findsOneWidget);
+    expect(find.text('B1 · A-01'), findsOneWidget);
+    expect(find.text('테스트점 · A구역'), findsOneWidget);
+    expect(find.text('2시간 15분'), findsOneWidget);
+    expect(find.text('2026.12.26 10:00'), findsOneWidget);
+    await tester.ensureVisible(find.text('지도에서 보기'));
     await tester.tap(find.text('지도에서 보기'));
     await tester.pumpAndSettle();
     expect(find.text('B1 · A-01'), findsOneWidget);
@@ -681,8 +843,65 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('내 차 위치 확인'));
     await tester.pumpAndSettle();
-    expect(find.text('주차 위치가 아직 확인되지 않았습니다.'), findsOneWidget);
+    expect(find.text('현재 주차 중인 차량이 아닙니다.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('car-parking-stay')), findsNothing);
     expect(find.text('지도에서 보기'), findsNothing);
+  });
+
+  testWidgets('입차 기록이 있으면 주차면 확인 전에도 주차 시간을 표시한다', (tester) async {
+    final fixture = ApiFixture()..firstVehicleSeat = null;
+    await start(tester, fixture);
+    await login(tester);
+    await tester.tap(find.byKey(const ValueKey('nav-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('내 차 위치 확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('입차가 확인되었습니다.\n주차 위치는 아직 확인되지 않았습니다.'), findsOneWidget);
+    expect(find.text('2시간 15분'), findsOneWidget);
+    expect(find.text('지도에서 보기'), findsNothing);
+  });
+
+  testWidgets('시간 조회 실패는 위치를 유지하고 재조회하면 시간을 복구한다', (tester) async {
+    final fixture = ApiFixture()..failParkingLookup = true;
+    await start(tester, fixture);
+    await login(tester);
+    await tester.tap(find.byKey(const ValueKey('nav-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('내 차 위치 확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('B1 · A-01'), findsOneWidget);
+    expect(find.text('테스트점 · A구역'), findsOneWidget);
+    expect(find.byKey(const ValueKey('car-parking-error')), findsOneWidget);
+    expect(find.byKey(const ValueKey('car-parking-stay')), findsNothing);
+    fixture.failParkingLookup = false;
+    await tester.ensureVisible(find.text('내 차 위치 확인'));
+    await tester.tap(find.text('내 차 위치 확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('2시간 15분'), findsOneWidget);
+    expect(find.byKey(const ValueKey('car-parking-error')), findsNothing);
+  });
+
+  testWidgets('차량 변경 후 도착한 이전 차량의 주차 시간은 표시하지 않는다', (tester) async {
+    final gate = Completer<void>();
+    final fixture = ApiFixture()..parkingGate = gate;
+    await start(tester, fixture);
+    await login(tester);
+    await tester.tap(find.byKey(const ValueKey('nav-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('내 차 위치 확인'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('12나3456').last);
+    await tester.pumpAndSettle();
+    fixture.parkingGate = null;
+    await tester.tap(find.text('내 차 위치 확인'));
+    await tester.pumpAndSettle();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('현재 주차 중인 차량이 아닙니다.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('car-parking-stay')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('보호 API의 401은 차량 등록 화면을 닫고 재로그인을 요구한다', (tester) async {

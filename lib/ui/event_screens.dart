@@ -225,7 +225,7 @@ class _EventNotificationsScreenState extends State<EventNotificationsScreen>
               ],
               const SizedBox(height: 20),
               const Text(
-                '현재 쿠폰은 대기열 기능 시연을 위한 테스트용입니다.',
+                '발급 후 7일간 사용 가능한 무료주차쿠폰입니다.',
                 style: TextStyle(fontSize: 11, color: ChagokColors.muted),
               ),
             ],
@@ -459,7 +459,7 @@ class _EventParticipationPageState extends State<EventParticipationPage>
                         ),
                         const SizedBox(height: 9),
                         const Text(
-                          '• 화면을 닫아도 접수한 신청은 유지됩니다.\n• 대기 취소 후 재신청하면 마지막 순번으로 접수됩니다.\n• 수량이 소진되면 자동으로 이벤트가 종료됩니다.\n• 실제 주차 할인에는 사용할 수 없는 테스트 쿠폰입니다.\n• 새 이벤트가 시작되거나 서버가 재시작되면 이전 테스트 내역이 초기화됩니다.',
+                          '• 화면을 닫아도 접수한 신청은 유지됩니다.\n• 대기 취소 후 재신청하면 마지막 순번으로 접수됩니다.\n• 수량이 소진되면 자동으로 이벤트가 종료됩니다.\n• 정산 화면에서 쿠폰 1장으로 남은 요금을 전액 할인받으세요.\n• 발급된 쿠폰은 내 쿠폰함에 보관됩니다. 서버 재시작 시 미발급 대기는 초기화됩니다.',
                           style: TextStyle(
                             fontSize: 11,
                             height: 1.9,
@@ -494,7 +494,7 @@ class _EventParticipationPageState extends State<EventParticipationPage>
         icon: Icons.check_circle_outline_rounded,
         color: ChagokColors.green,
         title: '쿠폰이 발급되었어요!',
-        description: '아래 번호로 발급 결과를 확인할 수 있어요.',
+        description: '내 쿠폰함에 보관되었습니다. 발급 후 7일 안에 정산 화면에서 사용하세요.',
         child: Column(
           children: [
             Container(
