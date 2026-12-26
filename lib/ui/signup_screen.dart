@@ -6,6 +6,9 @@ import '../data/parking_api.dart';
 import '../state/app_controller.dart';
 import 'design.dart';
 
+// 8자 이상이고 기호가 1개 이상 있어야 한다 (기호: 영문·숫자·한글·공백이 아닌 글자)
+final _passwordRule = RegExp(r'^(?=.*[^A-Za-z0-9가-힣ㄱ-ㅎㅏ-ㅣ\s]).{8,}$');
+
 class SignupScreen extends StatefulWidget {
   const SignupScreen({
     super.key,
@@ -92,6 +95,7 @@ class _SignupScreenState extends State<SignupScreen> {
     bool password = false,
     int? maxLength,
     bool required = true,
+    String? helper,
     String? Function(String?)? validator,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
@@ -106,7 +110,7 @@ class _SignupScreenState extends State<SignupScreen> {
           obscureText: password,
           maxLength: maxLength,
           textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(counterText: ''),
+          decoration: InputDecoration(counterText: '', helperText: helper),
           validator:
               validator ??
               (value) => required && (value == null || value.trim().isEmpty)
@@ -163,9 +167,13 @@ class _SignupScreenState extends State<SignupScreen> {
                     _password,
                     'signup-password',
                     password: true,
+                    helper: '8자 이상, 기호 1개 이상 포함',
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) {
                         return '비밀번호를 입력해주세요.';
+                      }
+                      if (!_passwordRule.hasMatch(value)) {
+                        return '비밀번호는 8자 이상, 기호를 1개 이상 넣어주세요.';
                       }
                       if (utf8.encode(value).length > 72) {
                         return '비밀번호는 영문 기준 72자 이내로 입력해주세요.';
