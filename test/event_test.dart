@@ -288,13 +288,6 @@ void main() {
   testWidgets(
     'notification → detail → join → loading update → cancel → rejoin → issued',
     (tester) async {
-      // 로딩 애니메이션의 종료를 기다리지 않고 일정 프레임만 진행합니다.
-      Future<void> pumpUi() async {
-        for (var i = 0; i < 10; i++) {
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-      }
-
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
